@@ -81,3 +81,41 @@ class User(AbstractUser):
         Kräver att Patient.konto får related_name="patient" när Patient-modellen skrivs.
         """
         return hasattr(self, "patient")
+
+
+class Inkorg(models.Model):
+    """En delad inkorg, t.ex. en subspecialitet ("Retina") eller en avdelning.
+
+    Medlemmarna ser alla remisser som skickas hit. En användare kan vara med
+    i flera inkorgar (som roller på Discord). Den personliga inkorgen är ingen
+    rad här, den är bara remisser där mottagare_person är användaren.
+    """
+
+    namn = models.CharField(max_length=200)
+    verksamhet = models.ForeignKey(
+        Verksamhet,
+        on_delete=models.CASCADE,
+        related_name="inkorgar",
+    )
+    medlemmar = models.ManyToManyField(
+        User,
+        blank=True,
+        related_name="inkorgar",  # user.inkorgar.all() = mina delade inkorgar
+    )
+    beskrivning = models.TextField(blank=True)
+    ar_allman = models.BooleanField(default=False)  # dit patienternas remisser hamnar
+    omdirigera_till = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="omdirigerade_inkorgar",  # när ingen bevakar inkorgen
+    )
+
+    class Meta:
+        verbose_name = "inkorg"
+        verbose_name_plural = "inkorgar"
+        ordering = ["verksamhet", "namn"]
+
+    def __str__(self):
+        return f"{self.namn} ({self.verksamhet})"
