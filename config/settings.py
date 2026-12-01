@@ -44,7 +44,7 @@ INSTALLED_APPS = [
     "audit",
 ]
 
-# Använd vår egen User-modell (inloggning med personnummer) i stället för Djangos
+# Använd User-modell (inloggning med personnummer) i stället för Djangos
 AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
