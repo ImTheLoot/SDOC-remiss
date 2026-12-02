@@ -37,6 +37,10 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # Våra egna appar
+    "accounts",
+    "files",
+    "activitylog",
 ]
 
 MIDDLEWARE = [
@@ -125,3 +129,12 @@ MAILERS = {
         "BACKEND": "django.core.mail.backends.console.EmailBackend",
     },
 }
+
+#Media
+MEDIA_ROOT = BASE_DIR / "media"      # lokalt för dev; byt mot objektlagring (S3/MinIO) sen
+MEDIA_URL = "/media/"
+
+# Egen användarmodell (personnummer, yrkesroll läggs till senare)
+AUTH_USER_MODEL = "accounts.User"
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

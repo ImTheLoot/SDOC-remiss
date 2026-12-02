@@ -5,3 +5,6 @@ db.sqlite3
 .env
 .DS_Store
 /django/
+
+# uppladdade filer (committa inte)
+media/
