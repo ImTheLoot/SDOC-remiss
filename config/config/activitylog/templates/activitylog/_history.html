@@ -1,0 +1,26 @@
+<section class="history">
+  <h3>Mottagare</h3>
+  <table>
+    <tr><th>Användare</th><th>Levererad</th><th>Först öppnad</th><th>Antal öppningar</th></tr>
+    {% for r in receipts %}
+    <tr>
+      <td>{{ r.user }}</td>
+      <td>{{ r.delivered_at|default:"–" }}</td>
+      <td>{{ r.first_opened_at|default:"–" }}</td>
+      <td>{{ r.open_count }}</td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="4">Inga mottagare.</td></tr>
+    {% endfor %}
+  </table>
+
+  <h3>Händelser</h3>
+  <table>
+    <tr><th>Tid</th><th>Händelse</th><th>Av</th></tr>
+    {% for e in events %}
+    <tr><td>{{ e.created_at }}</td><td>{{ e.verb }}</td><td>{{ e.actor|default:"system" }}</td></tr>
+    {% empty %}
+    <tr><td colspan="3">Inga händelser.</td></tr>
+    {% endfor %}
+  </table>
+</section>

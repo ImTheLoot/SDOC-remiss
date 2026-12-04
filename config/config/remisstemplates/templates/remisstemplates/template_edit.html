@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="sv">
+<head><meta charset="utf-8"><title>{% if template %}{{ template.name }}{% else %}Ny mall{% endif %}</title></head>
+<body>
+  <p><a href="{% url 'remisstemplates:list' %}">&larr; Alla mallar</a></p>
+  <h1>{% if template %}{{ template.name }}{% else %}Ny mall{% endif %}</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    {% if formset %}
+    <h2>Sektioner</h2>
+    {{ formset.management_form }}
+    {{ formset.non_form_errors }}
+    <table>
+      <tr><th>Ordning</th><th>Rubrik</th><th>Ta bort</th><th></th></tr>
+      {% for f in formset %}
+      <tr>
+        <td>{{ f.id }}{{ f.order }}{{ f.order.errors }}</td>
+        <td>{{ f.heading }}{{ f.heading.errors }}</td>
+        <td>{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td>
+        <td>{% if f.instance.pk %}<a href="{% url 'remisstemplates:section' template.pk f.instance.pk %}">Redigera fält</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+    <button type="submit">Spara</button>
+  </form>
+</body>
+</html>

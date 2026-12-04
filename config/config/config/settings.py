@@ -37,6 +37,11 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # Våra egna appar
+    "accounts",
+    "files",
+    "activitylog",
+    "remisstemplates",
 ]
 
 MIDDLEWARE = [
@@ -125,3 +130,16 @@ MAILERS = {
         "BACKEND": "django.core.mail.backends.console.EmailBackend",
     },
 }
+
+#Media
+MEDIA_ROOT = BASE_DIR / "media"      # lokalt för dev; byt mot objektlagring (S3/MinIO) sen
+MEDIA_URL = "/media/"
+
+# Egen användarmodell (personnummer, yrkesroll läggs till senare)
+AUTH_USER_MODEL = "accounts.User"
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+FILES_MAX_UPLOAD_SIZE = 200 * 1024 * 1024  # 200 MB, räcker för journaler på flera hundra sidor
+# Modeller som får ta emot uppladdningar via files:upload, som "app_label.model".
+# Teamet lägger till remissmodellen här (t.ex. "remisser.remiss").
+FILES_UPLOAD_TARGETS = []

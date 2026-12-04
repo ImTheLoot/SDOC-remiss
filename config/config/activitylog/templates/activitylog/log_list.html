@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="sv">
+<head><meta charset="utf-8"><title>Aktivitetslogg</title></head>
+<body>
+  <h1>Aktivitetslogg</h1>
+  <form method="get">
+    <label>Händelse
+      <select name="verb">
+        <option value="">Alla</option>
+        {% for v in known_verbs %}
+        <option value="{{ v }}" {% if v == filters.verb %}selected{% endif %}>{{ v }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Användar-id <input name="actor" value="{{ filters.actor }}" inputmode="numeric"></label>
+    <label>Datum <input type="date" name="date" value="{{ filters.date }}"></label>
+    <button type="submit">Filtrera</button>
+  </form>
+  <table>
+    <tr><th>Tid</th><th>Händelse</th><th>Av</th><th>Gäller</th><th>Detaljer</th></tr>
+    {% for e in events %}
+    <tr>
+      <td>{{ e.created_at }}</td>
+      <td>{{ e.verb }}</td>
+      <td>{{ e.actor|default:"system" }}</td>
+      <td>{% if e.content_type %}{{ e.content_type.model }} #{{ e.object_id }}{% else %}–{% endif %}</td>
+      <td>{{ e.metadata }}</td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="5">Inga händelser.</td></tr>
+    {% endfor %}
+  </table>
+  <p><small>Visar högst {{ limit }} rader.</small></p>
+</body>
+</html>

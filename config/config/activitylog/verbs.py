@@ -1,0 +1,8 @@
+DELIVERED = "delivered"
+OPENED = "opened"
+FILE_UPLOADED = "file.uploaded"
+FILE_DOWNLOADED = "file.downloaded"
+FILE_REMOVED = "file.removed"
+FILE_MISSING = "file.missing"
+PDF_EXPORTED = "pdf.exported"
+ACCESS_DENIED = "access.denied"
