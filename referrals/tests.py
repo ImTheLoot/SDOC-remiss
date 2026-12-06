@@ -5,7 +5,7 @@ from django.test import TestCase
 from accounts.models import Inkorg, User, Verksamhet
 from audit.models import Aktivitet
 
-from .models import Oppning, Patient, Remiss, Svar, Tagg, Vidarebefordran
+from .models import Omnamnande, Oppning, Patient, Remiss, Svar, Tagg, Vidarebefordran
 from .services import (
     EjBehorig,
     OgiltigStatus,
@@ -14,6 +14,7 @@ from .services import (
     besvara,
     kan_se,
     komplettera,
+    omnamn,
     oppna,
     skicka_patientremiss,
     skicka_remiss,
@@ -463,3 +464,70 @@ class VidarebefordraTest(RemissTestCase):
         self.assertEqual(senaste, [H.LEVERERAD, H.VIDAREBEFORDRAD])
         logg = Aktivitet.objects.get(remiss=self.remiss, handelse=H.VIDAREBEFORDRAD)
         self.assertEqual(logg.anvandare, self.lakare)
+
+class OmnamnTest(RemissTestCase):
+    def setUp(self):
+        # En remiss till Retina som läkaren har öppnat
+        self.remiss = skicka_remiss(self.skoterska, self.patient, self.retina)
+        oppna(self.remiss, self.lakare)
+
+    def test_skapar_omnamnande_och_loggar(self):
+        omn = omnamn(self.remiss, self.lakare, self.anna, "Detta är din patient")
+        self.assertEqual(omn.fran, self.lakare)
+        self.assertEqual(omn.till, self.anna)
+        self.assertEqual(omn.meddelande, "Detta är din patient")
+        self.assertFalse(omn.last)
+        self.assertTrue(
+            Aktivitet.objects.filter(
+                remiss=self.remiss, handelse=H.OMNAMND, anvandare=self.lakare
+            ).exists()
+        )
+
+    def test_status_och_mottagare_andras_inte(self):
+        omnamn(self.remiss, self.lakare, self.anna)
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.OPPNAD)
+        self.assertEqual(self.remiss.mottagare_inkorg, self.retina)
+
+    def test_taggad_kollega_kan_se_och_oppna(self):
+        self.assertFalse(kan_se(self.remiss, self.anna))
+        omnamn(self.remiss, self.lakare, self.anna)
+        self.assertTrue(kan_se(self.remiss, self.anna))
+        oppna(self.remiss, self.anna)  # ska inte ge EjBehorig
+
+    def test_taggad_kollega_kan_inte_svara(self):
+        omnamn(self.remiss, self.lakare, self.anna)
+        with self.assertRaises(EjBehorig):
+            besvara(self.remiss, self.anna, "Svar")
+
+    def test_oppna_markerar_omnamnandet_som_last(self):
+        omn = omnamn(self.remiss, self.lakare, self.anna)
+        oppna(self.remiss, self.anna)
+        omn.refresh_from_db()
+        self.assertTrue(omn.last)
+
+    def test_taggad_kollega_som_oppnar_andrar_inte_status(self):
+        ny = skicka_remiss(self.skoterska, self.patient, self.retina)  # LEVERERAD
+        omnamn(ny, self.skoterska, self.anna)  # avsändaren taggar
+        oppna(ny, self.anna)
+        ny.refresh_from_db()
+        self.assertEqual(ny.status, S.LEVERERAD)
+
+    def test_fungerar_pa_besvarad_remiss(self):
+        besvara(self.remiss, self.lakare, "Svar")
+        omnamn(self.remiss, self.lakare, self.anna, "Kolla gärna på detta")
+        self.assertEqual(self.remiss.omnamnanden.count(), 1)
+
+    def test_patient_och_utomstaende_kan_inte_tagga(self):
+        for obehorig in [self.patientkonto, self.utomstaende]:
+            with self.assertRaises(EjBehorig):
+                omnamn(self.remiss, obehorig, self.anna)
+        self.assertEqual(Omnamnande.objects.count(), 0)
+
+    def test_kan_inte_tagga_patient_inaktiv_eller_sig_sjalv(self):
+        self.anna.is_active = False
+        self.anna.save()
+        for fel in [self.patientkonto, self.anna, self.lakare]:
+            with self.assertRaises(ValueError):
+                omnamn(self.remiss, self.lakare, fel)
+        self.assertEqual(Omnamnande.objects.count(), 0)

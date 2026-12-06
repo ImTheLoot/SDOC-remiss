@@ -11,7 +11,7 @@ from django.utils import timezone
 from accounts.models import Inkorg
 from audit.models import Aktivitet
 
-from .models import Oppning, Remiss, Svar, Vidarebefordran
+from .models import Omnamnande, Oppning, Remiss, Svar, Vidarebefordran
 
 S = Remiss.Status  # kortare att skriva: S.OPPNAD i stället för Remiss.Status.OPPNAD
 H = Aktivitet.Handelse  # kortare: H.LEVERERAD
@@ -167,8 +167,11 @@ def kan_se(remiss, anvandare):
     """True om användaren får titta på remissen."""
     if ar_mottagare(remiss, anvandare):
         return True
-   # Avsändaren och avsändarens avdelning (behövs när komplettering begärs)
+    # Avsändaren och avsändarens avdelning (behövs när komplettering begärs)
     if ar_avsandare(remiss, anvandare):
+        return True
+    # Kollegor som har blivit taggade på remissen
+    if remiss.omnamnanden.filter(till=anvandare).exists():
         return True
     # Patienten remissen gäller
     return remiss.patient.konto_id == anvandare.pk
@@ -188,6 +191,9 @@ def oppna(remiss, anvandare):
     if remiss.status == S.LEVERERAD and ar_mottagare(remiss, anvandare):
         remiss.status = S.OPPNAD
         remiss.save(update_fields=["status", "uppdaterad"])
+
+    # Taggningar till den här användaren räknas som lästa
+    remiss.omnamnanden.filter(till=anvandare, last=False).update(last=True)
 
     logga(H.OPPNAD, anvandare, remiss)
     return remiss
@@ -319,3 +325,23 @@ def vidarebefordra(remiss, anvandare, ny_mottagare, meddelande=""):
     remiss.save(update_fields=["mottagare_person", "mottagare_inkorg", "status", "uppdaterad"])
     leverera(remiss)
     return flytt
+
+@transaction.atomic
+def omnamn(remiss, anvandare, kollega, meddelande=""):
+    """Personal taggar en kollega på remissen, t.ex. "Detta är din patient".
+
+    Remissen flyttas inte och status ändras inte. Kollegan får en notis
+    och kan sedan se remissen (se kan_se).
+    """
+    if not anvandare.ar_personal or not kan_se(remiss, anvandare):
+        raise EjBehorig("Du kan bara tagga kollegor på remisser du själv kan se.")
+    if not kollega.ar_personal or not kollega.is_active:
+        raise ValueError("Du kan bara tagga aktiv personal.")
+    if kollega.pk == anvandare.pk:
+        raise ValueError("Du kan inte tagga dig själv.")
+
+    omnamnande = Omnamnande.objects.create(
+        remiss=remiss, fran=anvandare, till=kollega, meddelande=meddelande.strip()
+    )
+    logga(H.OMNAMND, anvandare, remiss, beskrivning=str(omnamnande))
+    return omnamnande
