@@ -9,6 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import Inkorg
+from audit.logg import logga
 from audit.models import Aktivitet
 
 from .models import Omnamnande, Oppning, Remiss, Svar, Vidarebefordran
@@ -44,24 +45,6 @@ def kontrollera_status(remiss, atgard):
 # ---------------------------------------------------------------------------
 # Hjälpfunktioner
 # ---------------------------------------------------------------------------
-
-def mottagande_verksamhet(remiss):
-    """Verksamheten som tar emot remissen (för aktivitetsloggen)."""
-    if remiss.mottagare_inkorg_id:
-        return remiss.mottagare_inkorg.verksamhet
-    return remiss.mottagare_person.verksamhet
-
-
-def logga(handelse, anvandare, remiss, beskrivning=""):
-    """Skriver en rad i aktivitetsloggen. anvandare=None betyder systemet."""
-    Aktivitet.objects.create(
-        handelse=handelse,
-        anvandare=anvandare,
-        remiss=remiss,
-        verksamhet=mottagande_verksamhet(remiss),
-        beskrivning=beskrivning,
-    )
-
 
 def ar_bevakad(remiss):
     """True om någon faktiskt kan se remissen där den ligger."""

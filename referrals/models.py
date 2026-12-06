@@ -154,6 +154,15 @@ class Remiss(models.Model):
     def __str__(self):
         return f"Remiss {self.id} – {self.patient}"
 
+    @property
+    def mottagande_verksamhet(self):
+        """Verksamheten som har remissen just nu (via inkorgen eller personen)."""
+        if self.mottagare_inkorg_id:
+            return self.mottagare_inkorg.verksamhet
+        if self.mottagare_person_id:
+            return self.mottagare_person.verksamhet
+        return None
+
 
 class Svar(models.Model):
     """Ett svar på en remiss: bedömning, komplettering eller avvisning.
