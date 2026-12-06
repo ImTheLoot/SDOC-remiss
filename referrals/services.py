@@ -154,15 +154,21 @@ def ar_mottagare(remiss, anvandare):
         return True
     return inkorg.medlemmar.filter(pk=anvandare.pk).exists()
 
+def ar_avsandare(remiss, anvandare):
+    """True om användaren är avsändaren eller med i avsändarens avdelningsinkorg."""
+    if remiss.avsandare_id == anvandare.pk:
+        return True
+    return bool(
+        remiss.avsandare_inkorg
+        and remiss.avsandare_inkorg.medlemmar.filter(pk=anvandare.pk).exists()
+    )
 
 def kan_se(remiss, anvandare):
     """True om användaren får titta på remissen."""
     if ar_mottagare(remiss, anvandare):
         return True
-    if remiss.avsandare_id == anvandare.pk:
-        return True
-    # Avsändarens avdelning (behövs när komplettering begärs)
-    if remiss.avsandare_inkorg and remiss.avsandare_inkorg.medlemmar.filter(pk=anvandare.pk).exists():
+   # Avsändaren och avsändarens avdelning (behövs när komplettering begärs)
+    if ar_avsandare(remiss, anvandare):
         return True
     # Patienten remissen gäller
     return remiss.patient.konto_id == anvandare.pk
@@ -230,3 +236,43 @@ def avvisa(remiss, anvandare, text):
         handelse=H.AVVISAD,
         atgard="avvisa",
     )
+
+
+@transaction.atomic
+def begar_komplettering(remiss, anvandare, text):
+    """Mottagaren ber avsändaren komplettera remissen.
+
+    Syns för avsändaren och för avsändarens avdelningsinkorg (se kan_se).
+    """
+    return _lagg_till_svar(
+        remiss, anvandare, text,
+        typ=Svar.Typ.BEGARAN_KOMPLETTERING,
+        ny_status=S.KOMPLETTERING,
+        handelse=H.KOMPLETTERING_BEGARD,
+        atgard="begar_komplettering",
+    )
+
+
+
+
+
+@transaction.atomic
+def komplettera(remiss, anvandare, text):
+    """Avsändaren (eller avsändarens avdelning) skickar in kompletteringen.
+
+    Remissen levereras sedan på nytt till mottagaren.
+    """
+    if not ar_avsandare(remiss, anvandare):
+        raise EjBehorig("Bara avsändaren eller avsändarens avdelning kan komplettera.")
+    kontrollera_status(remiss, "komplettera")
+    if not text or not text.strip():
+        raise ValueError("Texten får inte vara tom.")
+
+    svar = Svar.objects.create(
+        remiss=remiss, typ=Svar.Typ.KOMPLETTERING, text=text.strip(), forfattare=anvandare
+    )
+    remiss.status = S.SKICKAD
+    remiss.save(update_fields=["status", "uppdaterad"])
+    logga(H.KOMPLETTERAD, anvandare, remiss)
+    leverera(remiss)  # tillbaka till LEVERERAD om någon bevakar mottagaren
+    return svar

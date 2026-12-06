@@ -6,7 +6,18 @@ from accounts.models import Inkorg, User, Verksamhet
 from audit.models import Aktivitet
 
 from .models import Oppning, Patient, Remiss, Svar, Tagg
-from .services import EjBehorig, OgiltigStatus, avvisa, besvara, oppna, skicka_patientremiss, skicka_remiss
+from .services import (
+    EjBehorig,
+    OgiltigStatus,
+    avvisa,
+    begar_komplettering,
+    besvara,
+    kan_se,
+    komplettera,
+    oppna,
+    skicka_patientremiss,
+    skicka_remiss,
+)
 
 S = Remiss.Status
 H = Aktivitet.Handelse
@@ -257,3 +268,106 @@ class BesvaraAvvisaTest(RemissTestCase):
         self.remiss.refresh_from_db()
         self.assertEqual(self.remiss.status, S.OPPNAD)
         self.assertEqual(self.remiss.svar.count(), 0)
+
+class KompletteringTest(RemissTestCase):
+    def setUp(self):
+        # Sjuksköterskan skickar från Allmän-inkorgen (hennes avdelning)
+        # till Retina, där läkaren öppnar remissen.
+        self.remiss = skicka_remiss(
+            self.skoterska, self.patient, self.retina, avsandare_inkorg=self.allman
+        )
+        oppna(self.remiss, self.lakare)
+        self.kollega = User.objects.create_user(
+            "199005051234", "x", yrkesroll="sjukskoterska", verksamhet=self.ogon
+        )
+        self.allman.medlemmar.add(self.kollega)  # samma avdelning som avsändaren
+
+    # --- begar_komplettering ---
+
+    def test_begar_komplettering_satter_status_och_skapar_svar(self):
+        svar = begar_komplettering(self.remiss, self.lakare, "Bifoga synfältsundersökning.")
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.KOMPLETTERING)
+        self.assertEqual(svar.typ, Svar.Typ.BEGARAN_KOMPLETTERING)
+        self.assertTrue(
+            Aktivitet.objects.filter(
+                remiss=self.remiss, handelse=H.KOMPLETTERING_BEGARD, anvandare=self.lakare
+            ).exists()
+        )
+
+    def test_bara_mottagaren_kan_begara_komplettering(self):
+        with self.assertRaises(EjBehorig):
+            begar_komplettering(self.remiss, self.skoterska, "Text")
+
+    def test_kan_inte_begara_komplettering_pa_besvarad_remiss(self):
+        besvara(self.remiss, self.lakare, "Svar")
+        with self.assertRaises(OgiltigStatus):
+            begar_komplettering(self.remiss, self.lakare, "Text")
+
+    def test_avsandarens_avdelning_kan_se_begaran(self):
+        begar_komplettering(self.remiss, self.lakare, "Text")
+        self.assertTrue(kan_se(self.remiss, self.kollega))
+
+    # --- komplettera ---
+
+    def test_avsandaren_kompletterar_och_remissen_levereras_igen(self):
+        forsta_leverans = self.remiss.levererad
+        begar_komplettering(self.remiss, self.lakare, "Bifoga synfält.")
+        svar = komplettera(self.remiss, self.skoterska, "Synfält bifogat.")
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.LEVERERAD)
+        self.assertGreater(self.remiss.levererad, forsta_leverans)
+        self.assertEqual(svar.typ, Svar.Typ.KOMPLETTERING)
+        self.assertEqual(svar.forfattare, self.skoterska)
+
+    def test_kollega_pa_avsandarens_avdelning_kan_komplettera(self):
+        begar_komplettering(self.remiss, self.lakare, "Text")
+        komplettera(self.remiss, self.kollega, "Komplettering")
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.LEVERERAD)
+
+    def test_mottagaren_och_utomstaende_kan_inte_komplettera(self):
+        begar_komplettering(self.remiss, self.lakare, "Text")
+        for obehorig in [self.lakare, self.utomstaende]:
+            with self.assertRaises(EjBehorig):
+                komplettera(self.remiss, obehorig, "Komplettering")
+
+    def test_kan_inte_komplettera_utan_begaran(self):
+        with self.assertRaises(OgiltigStatus):
+            komplettera(self.remiss, self.skoterska, "Komplettering")
+
+    def test_tom_komplettering_ger_fel(self):
+        begar_komplettering(self.remiss, self.lakare, "Text")
+        with self.assertRaises(ValueError):
+            komplettera(self.remiss, self.skoterska, "  ")
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.KOMPLETTERING)
+
+    def test_loggar_kompletterad_och_levererad(self):
+        begar_komplettering(self.remiss, self.lakare, "Text")
+        komplettera(self.remiss, self.skoterska, "Komplettering")
+        senaste = list(
+            Aktivitet.objects.filter(remiss=self.remiss)
+            .order_by("-id")
+            .values_list("handelse", flat=True)[:2]
+        )
+        self.assertEqual(senaste, [H.LEVERERAD, H.KOMPLETTERAD])
+
+    def test_mottagaren_ser_kompletteringen_som_olast(self):
+        begar_komplettering(self.remiss, self.lakare, "Text")
+        komplettera(self.remiss, self.skoterska, "Komplettering")
+        self.remiss.refresh_from_db()
+        oppning = Oppning.objects.get(remiss=self.remiss, anvandare=self.lakare)
+        self.assertLess(oppning.senast_oppnad, self.remiss.levererad)  # = oläst
+
+    def test_hela_flodet_slutar_med_bedomning(self):
+        begar_komplettering(self.remiss, self.lakare, "Bifoga synfält.")
+        komplettera(self.remiss, self.skoterska, "Synfält bifogat.")
+        oppna(self.remiss, self.lakare)
+        besvara(self.remiss, self.lakare, "Glaukomutredning, återbesök om 2 v.")
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.BESVARAD)
+        self.assertEqual(
+            list(self.remiss.svar.values_list("typ", flat=True)),
+            [Svar.Typ.BEGARAN_KOMPLETTERING, Svar.Typ.KOMPLETTERING, Svar.Typ.BEDOMNING],
+        )

@@ -16,6 +16,7 @@ class Aktivitet(models.Model):
         OPPNAD = "oppnad", "Öppnad"
         BESVARAD = "besvarad", "Besvarad"
         KOMPLETTERING_BEGARD = "komplettering_begard", "Komplettering begärd"
+        KOMPLETTERAD = "kompletterad", "Komplettering skickad"
         AVVISAD = "avvisad", "Avvisad"
         VIDAREBEFORDRAD = "vidarebefordrad", "Vidarebefordrad"
         OMNAMND = "omnamnd", "Kollega taggad"
