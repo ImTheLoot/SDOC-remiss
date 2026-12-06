@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Omnamnande, Patient, Remiss, Svar, Tagg, Vidarebefordran
+from .models import Omnamnande, Oppning, Patient, Remiss, Svar, Tagg, Vidarebefordran
 
 
 @admin.register(Patient)
@@ -32,6 +32,12 @@ class OmnamnandeInline(admin.TabularInline):
     model = Omnamnande
     extra = 0
 
+class OppningInline(admin.TabularInline):
+    model = Oppning
+    extra = 0
+    readonly_fields = ["anvandare", "forst_oppnad", "senast_oppnad"]
+    can_delete = False
+
 
 @admin.register(Remiss)
 class RemissAdmin(admin.ModelAdmin):
@@ -48,7 +54,7 @@ class RemissAdmin(admin.ModelAdmin):
     list_filter = ["prioritet", "status", "fran_patient", "mottagare_inkorg"]
     search_fields = ["patient__personnummer", "patient__efternamn", "text"]
     filter_horizontal = ["taggar"]
-    inlines = [SvarInline, VidarebefordranInline, OmnamnandeInline]
+    inlines = [SvarInline, VidarebefordranInline, OmnamnandeInline, OppningInline]
 
 
 # Egna sidor också, så man kan söka bland alla svar/omnämnanden

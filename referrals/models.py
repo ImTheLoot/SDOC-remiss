@@ -67,6 +67,7 @@ class Remiss(models.Model):
 
     class Status(models.TextChoices):
         SKICKAD = "skickad", "Skickad"
+        LEVERERAD = "levererad", "Levererad"
         OPPNAD = "oppnad", "Öppnad"
         KOMPLETTERING = "komplettering", "Komplettering begärd"
         BESVARAD = "besvarad", "Besvarad"
@@ -175,6 +176,34 @@ class Svar(models.Model):
     def __str__(self):
         return f"{self.get_typ_display()} på remiss {self.remiss_id}"
 
+class Oppning(models.Model):
+    """Vem som har öppnat en remiss och när.
+
+    En rad per person och remiss. Varje enskild öppning loggas
+    dessutom i aktivitetsloggen (audit.Aktivitet).
+    """
+
+    remiss = models.ForeignKey(
+        Remiss,
+        on_delete=models.CASCADE,
+        related_name="oppningar",  # remiss.oppningar.all() = vilka som har öppnat
+    )
+    anvandare = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="oppningar",
+    )
+    forst_oppnad = models.DateTimeField(auto_now_add=True)  # sätts en gång
+    senast_oppnad = models.DateTimeField(auto_now=True)     # uppdateras vid varje save()
+
+    class Meta:
+        verbose_name = "öppning"
+        verbose_name_plural = "öppningar"
+        ordering = ["forst_oppnad"]
+        unique_together = ["remiss", "anvandare"]  # en rad per person och remiss
+
+    def __str__(self):
+        return f"{self.anvandare} öppnade remiss {self.remiss_id}"
 
 class Vidarebefordran(models.Model):
     """
