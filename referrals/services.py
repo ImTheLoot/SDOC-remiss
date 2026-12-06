@@ -1,0 +1,187 @@
+"""Det man kan göra med en remiss: skicka, öppna, svara, avvisa osv.
+
+Varje åtgärd är en funktion här. Vyer och API anropar dessa funktioner
+i stället för att ändra Remiss direkt, så att regler och aktivitetslogg
+alltid följs.
+"""
+
+from django.db import transaction
+from django.utils import timezone
+
+from accounts.models import Inkorg
+from audit.models import Aktivitet
+
+from .models import Oppning, Remiss
+
+S = Remiss.Status  # kortare att skriva: S.OPPNAD i stället för Remiss.Status.OPPNAD
+H = Aktivitet.Handelse  # kortare: H.LEVERERAD
+
+class OgiltigStatus(Exception):
+    """Åtgärden är inte tillåten i remissens nuvarande status."""
+
+class EjBehorig(Exception):
+    """Användaren får inte göra den här åtgärden."""
+
+# Vilka statusar varje åtgärd får utgå från.
+# Det här är statusdiagrammet i kodform, ändra här om reglerna ändras.
+TILLATNA_FRAN = {
+    "besvara": {S.OPPNAD},
+    "avvisa": {S.OPPNAD},
+    "begar_komplettering": {S.OPPNAD},
+    "komplettera": {S.KOMPLETTERING},
+    "vidarebefordra": {S.OPPNAD},
+}
+
+
+def kontrollera_status(remiss, atgard):
+    """Kastar OgiltigStatus om åtgärden inte får göras just nu."""
+    if remiss.status not in TILLATNA_FRAN[atgard]:
+        raise OgiltigStatus(
+            f"Kan inte {atgard.replace('_', ' ')} en remiss med status "
+            f"'{remiss.get_status_display()}'."
+        )
+
+# ---------------------------------------------------------------------------
+# Hjälpfunktioner
+# ---------------------------------------------------------------------------
+
+def mottagande_verksamhet(remiss):
+    """Verksamheten som tar emot remissen (för aktivitetsloggen)."""
+    if remiss.mottagare_inkorg_id:
+        return remiss.mottagare_inkorg.verksamhet
+    return remiss.mottagare_person.verksamhet
+
+
+def logga(handelse, anvandare, remiss, beskrivning=""):
+    """Skriver en rad i aktivitetsloggen. anvandare=None betyder systemet."""
+    Aktivitet.objects.create(
+        handelse=handelse,
+        anvandare=anvandare,
+        remiss=remiss,
+        verksamhet=mottagande_verksamhet(remiss),
+        beskrivning=beskrivning,
+    )
+
+
+def ar_bevakad(remiss):
+    """True om någon faktiskt kan se remissen där den ligger."""
+    if remiss.mottagare_person_id:
+        return remiss.mottagare_person.is_active
+    inkorg = remiss.mottagare_inkorg
+    if inkorg.medlemmar.filter(is_active=True).exists():
+        return True
+    # Ingen medlem, men admin har pekat inkorgen till någon annan
+    return inkorg.omdirigera_till is not None and inkorg.omdirigera_till.is_active
+
+
+def leverera(remiss):
+    """Markerar remissen som levererad om någon bevakar mottagaren.
+
+    Används vid nya remisser, vidarebefordran och komplettering.
+    Returnerar False om ingen bevakar, då ligger den kvar som SKICKAD.
+    """
+    if not ar_bevakad(remiss):
+        return False
+    remiss.status = S.LEVERERAD
+    remiss.levererad = timezone.now()
+    remiss.save(update_fields=["status", "levererad", "uppdaterad"])
+    logga(H.LEVERERAD, None, remiss)  # None = systemet levererade
+    return True
+
+
+def _skapa_och_leverera(avsandare, taggar=(), **falt):
+    """Gemensam del för personal- och patientremisser."""
+    remiss = Remiss.objects.create(avsandare=avsandare, status=S.SKICKAD, **falt)
+    if taggar:
+        remiss.taggar.set(taggar)  # många-till-många sätts efter att raden finns
+    logga(H.REMISS_SKAPAD, avsandare, remiss)
+    leverera(remiss)
+    return remiss
+
+
+# ---------------------------------------------------------------------------
+# Åtgärder
+# ---------------------------------------------------------------------------
+
+@transaction.atomic
+def skicka_remiss(avsandare, patient, mottagare, text="",
+                  prioritet=Remiss.Prioritet.NORMAL, taggar=(), avsandare_inkorg=None):
+    """Personal skickar en remiss till en person eller en inkorg."""
+    if not avsandare.ar_personal:
+        raise EjBehorig("Bara personal kan skicka remisser till andra mottagare.")
+    if avsandare_inkorg and not avsandare.inkorgar.filter(pk=avsandare_inkorg.pk).exists():
+        raise EjBehorig("Du är inte medlem i den inkorg du skickar från.")
+
+    if isinstance(mottagare, Inkorg):
+        mottagar_falt = {"mottagare_inkorg": mottagare}
+    else:
+        mottagar_falt = {"mottagare_person": mottagare}
+
+    return _skapa_och_leverera(
+        avsandare,
+        taggar=taggar,
+        patient=patient,
+        text=text,
+        prioritet=prioritet,
+        avsandare_inkorg=avsandare_inkorg,
+        **mottagar_falt,
+    )
+
+
+@transaction.atomic
+def skicka_patientremiss(avsandare, verksamhet, text):
+    """En patient skickar en remiss. Den hamnar alltid i verksamhetens allmänna inkorg."""
+    if not avsandare.ar_patient:
+        raise EjBehorig("Kontot är inte kopplat till någon patient.")
+    allman = Inkorg.objects.filter(verksamhet=verksamhet, ar_allman=True).first()
+    if allman is None:
+        raise ValueError(f"{verksamhet} har ingen allmän inkorg.")
+
+    return _skapa_och_leverera(
+        avsandare,
+        patient=avsandare.patient,
+        mottagare_inkorg=allman,
+        text=text,
+        fran_patient=True,  # inga taggar, normal prioritet
+    )
+
+def ar_mottagare(remiss, anvandare):
+    """True om användaren är den som ska hantera remissen."""
+    if remiss.mottagare_person_id:
+        return remiss.mottagare_person_id == anvandare.pk
+    inkorg = remiss.mottagare_inkorg
+    if inkorg.omdirigera_till_id == anvandare.pk:
+        return True
+    return inkorg.medlemmar.filter(pk=anvandare.pk).exists()
+
+
+def kan_se(remiss, anvandare):
+    """True om användaren får titta på remissen."""
+    if ar_mottagare(remiss, anvandare):
+        return True
+    if remiss.avsandare_id == anvandare.pk:
+        return True
+    # Avsändarens avdelning (behövs när komplettering begärs)
+    if remiss.avsandare_inkorg and remiss.avsandare_inkorg.medlemmar.filter(pk=anvandare.pk).exists():
+        return True
+    # Patienten remissen gäller
+    return remiss.patient.konto_id == anvandare.pk
+
+
+@transaction.atomic
+def oppna(remiss, anvandare):
+    """Någon öppnar remissen. Sparar vem/när och loggar varje öppning."""
+    if not kan_se(remiss, anvandare):
+        raise EjBehorig("Du har inte behörighet att se den här remissen.")
+
+    oppning, ny = Oppning.objects.get_or_create(remiss=remiss, anvandare=anvandare)
+    if not ny:
+        oppning.save(update_fields=["senast_oppnad"])  # auto_now uppdaterar tiden
+
+    # Bara mottagaren gör en levererad remiss till öppnad
+    if remiss.status == S.LEVERERAD and ar_mottagare(remiss, anvandare):
+        remiss.status = S.OPPNAD
+        remiss.save(update_fields=["status", "uppdaterad"])
+
+    logga(H.OPPNAD, anvandare, remiss)
+    return remiss
