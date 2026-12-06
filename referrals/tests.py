@@ -5,7 +5,7 @@ from django.test import TestCase
 from accounts.models import Inkorg, User, Verksamhet
 from audit.models import Aktivitet
 
-from .models import Oppning, Patient, Remiss, Svar, Tagg
+from .models import Oppning, Patient, Remiss, Svar, Tagg, Vidarebefordran
 from .services import (
     EjBehorig,
     OgiltigStatus,
@@ -17,6 +17,7 @@ from .services import (
     oppna,
     skicka_patientremiss,
     skicka_remiss,
+    vidarebefordra,
 )
 
 S = Remiss.Status
@@ -371,3 +372,94 @@ class KompletteringTest(RemissTestCase):
             list(self.remiss.svar.values_list("typ", flat=True)),
             [Svar.Typ.BEGARAN_KOMPLETTERING, Svar.Typ.KOMPLETTERING, Svar.Typ.BEDOMNING],
         )
+
+class VidarebefordraTest(RemissTestCase):
+    def setUp(self):
+        # En remiss till Retina som läkaren har öppnat
+        self.remiss = skicka_remiss(self.skoterska, self.patient, self.retina)
+        oppna(self.remiss, self.lakare)
+        self.glaukom = Inkorg.objects.create(namn="Glaukom-team", verksamhet=self.ogon)
+        self.glaukom.medlemmar.add(self.anna)
+
+    def test_till_person(self):
+        flytt = vidarebefordra(self.remiss, self.lakare, self.anna, "Fel avdelning, glaukom.")
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.mottagare_person, self.anna)
+        self.assertIsNone(self.remiss.mottagare_inkorg)
+        self.assertEqual(self.remiss.status, S.LEVERERAD)
+        self.assertEqual(flytt.fran_inkorg, self.retina)
+        self.assertEqual(flytt.till_person, self.anna)
+        self.assertEqual(flytt.utford_av, self.lakare)
+        self.assertEqual(flytt.meddelande, "Fel avdelning, glaukom.")
+
+    def test_till_inkorg(self):
+        vidarebefordra(self.remiss, self.lakare, self.glaukom)
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.mottagare_inkorg, self.glaukom)
+        self.assertIsNone(self.remiss.mottagare_person)
+        self.assertEqual(self.remiss.status, S.LEVERERAD)
+
+    def test_ny_mottagare_ser_den_som_ny(self):
+        vidarebefordra(self.remiss, self.lakare, self.anna)
+        self.assertFalse(Oppning.objects.filter(remiss=self.remiss, anvandare=self.anna).exists())
+        oppna(self.remiss, self.anna)
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.OPPNAD)
+
+    def test_gamla_mottagaren_kan_inte_langre_se_den(self):
+        vidarebefordra(self.remiss, self.lakare, self.anna)
+        self.remiss.refresh_from_db()
+        self.assertFalse(kan_se(self.remiss, self.lakare))
+
+    def test_kan_vidarebefordras_flera_ganger(self):
+        vidarebefordra(self.remiss, self.lakare, self.anna)
+        oppna(self.remiss, self.anna)
+        vidarebefordra(self.remiss, self.anna, self.glaukom)
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.mottagare_inkorg, self.glaukom)
+        self.assertEqual(self.remiss.vidarebefordringar.count(), 2)
+
+    def test_till_obevakad_inkorg_stannar_som_skickad(self):
+        vidarebefordra(self.remiss, self.lakare, self.tom)
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.SKICKAD)
+
+    def test_bara_mottagaren_far_vidarebefordra(self):
+        for obehorig in [self.skoterska, self.patientkonto, self.utomstaende]:
+            with self.assertRaises(EjBehorig):
+                vidarebefordra(self.remiss, obehorig, self.anna)
+        self.assertEqual(Vidarebefordran.objects.count(), 0)
+
+    def test_maste_vara_oppnad(self):
+        ny = skicka_remiss(self.skoterska, self.patient, self.retina)  # LEVERERAD
+        with self.assertRaises(OgiltigStatus):
+            vidarebefordra(ny, self.lakare, self.anna)
+
+    def test_kan_inte_vidarebefordra_besvarad_remiss(self):
+        besvara(self.remiss, self.lakare, "Svar")
+        with self.assertRaises(OgiltigStatus):
+            vidarebefordra(self.remiss, self.lakare, self.anna)
+
+    def test_inte_till_samma_mottagare(self):
+        with self.assertRaises(ValueError):
+            vidarebefordra(self.remiss, self.lakare, self.retina)
+
+    def test_inte_till_patient_eller_inaktiv_person(self):
+        self.utomstaende.is_active = False
+        self.utomstaende.save()
+        for fel in [self.patientkonto, self.utomstaende]:
+            with self.assertRaises(ValueError):
+                vidarebefordra(self.remiss, self.lakare, fel)
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.mottagare_inkorg, self.retina)
+
+    def test_loggar_vidarebefordrad_och_levererad(self):
+        vidarebefordra(self.remiss, self.lakare, self.anna)
+        senaste = list(
+            Aktivitet.objects.filter(remiss=self.remiss)
+            .order_by("-id")
+            .values_list("handelse", flat=True)[:2]
+        )
+        self.assertEqual(senaste, [H.LEVERERAD, H.VIDAREBEFORDRAD])
+        logg = Aktivitet.objects.get(remiss=self.remiss, handelse=H.VIDAREBEFORDRAD)
+        self.assertEqual(logg.anvandare, self.lakare)

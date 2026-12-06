@@ -11,7 +11,7 @@ from django.utils import timezone
 from accounts.models import Inkorg
 from audit.models import Aktivitet
 
-from .models import Oppning, Remiss, Svar
+from .models import Oppning, Remiss, Svar, Vidarebefordran
 
 S = Remiss.Status  # kortare att skriva: S.OPPNAD i stället för Remiss.Status.OPPNAD
 H = Aktivitet.Handelse  # kortare: H.LEVERERAD
@@ -276,3 +276,46 @@ def komplettera(remiss, anvandare, text):
     logga(H.KOMPLETTERAD, anvandare, remiss)
     leverera(remiss)  # tillbaka till LEVERERAD om någon bevakar mottagaren
     return svar
+
+@transaction.atomic
+def vidarebefordra(remiss, anvandare, ny_mottagare, meddelande=""):
+    """Mottagaren skickar remissen vidare till en annan person eller inkorg.
+
+    Remissen byter mottagare, blir SKICKAD och levereras på nytt.
+    Varifrån, vart, av vem och varför sparas i Vidarebefordran.
+    """
+    if not ar_mottagare(remiss, anvandare):
+        raise EjBehorig("Bara mottagaren kan vidarebefordra remissen.")
+    kontrollera_status(remiss, "vidarebefordra")
+
+    if isinstance(ny_mottagare, Inkorg):
+        till_person, till_inkorg = None, ny_mottagare
+    else:
+        if not ny_mottagare.ar_personal or not ny_mottagare.is_active:
+            raise ValueError("Remissen kan bara vidarebefordras till aktiv personal.")
+        till_person, till_inkorg = ny_mottagare, None
+
+    if (till_person and till_person.pk == remiss.mottagare_person_id) or (
+        till_inkorg and till_inkorg.pk == remiss.mottagare_inkorg_id
+    ):
+        raise ValueError("Remissen ligger redan hos den mottagaren.")
+
+    flytt = Vidarebefordran.objects.create(
+        remiss=remiss,
+        utford_av=anvandare,
+        fran_person=remiss.mottagare_person,
+        fran_inkorg=remiss.mottagare_inkorg,
+        till_person=till_person,
+        till_inkorg=till_inkorg,
+        meddelande=meddelande.strip(),
+    )
+    # Loggas innan bytet, så att raden hamnar hos den gamla verksamheten.
+    # Den nya verksamheten får sin LEVERERAD-rad från leverera() nedan.
+    logga(H.VIDAREBEFORDRAD, anvandare, remiss, beskrivning=str(flytt))
+
+    remiss.mottagare_person = till_person
+    remiss.mottagare_inkorg = till_inkorg
+    remiss.status = S.SKICKAD
+    remiss.save(update_fields=["mottagare_person", "mottagare_inkorg", "status", "uppdaterad"])
+    leverera(remiss)
+    return flytt
