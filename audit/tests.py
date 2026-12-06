@@ -112,3 +112,49 @@ class AdminSkrivskyddTest(TestCase):
     def test_massradering_finns_inte(self):
         svar = self.client.get("/admin/audit/aktivitet/")
         self.assertNotContains(svar, "delete_selected")
+
+
+class InloggningTest(TestCase):
+    """Inloggningar loggas automatiskt via Djangos signaler."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.ogon = Verksamhet.objects.create(namn="Ögonkliniken")
+        cls.lakare = User.objects.create_user(
+            "199001011234", "hemligt", yrkesroll="lakare", verksamhet=cls.ogon
+        )
+
+    def test_lyckad_inloggning_loggas(self):
+        self.assertTrue(self.client.login(personnummer="199001011234", password="hemligt"))
+        rad = Aktivitet.objects.get(handelse=H.INLOGGNING)
+        self.assertEqual(rad.anvandare, self.lakare)
+        self.assertEqual(rad.verksamhet, self.ogon)
+        self.assertIsNone(rad.remiss)
+
+    def test_inloggning_via_admin_loggas(self):
+        # Admin släpper bara in is_staff-konton
+        it = User.objects.create_user("199101011234", "hemligt", is_staff=True)
+        self.client.post(
+            "/admin/login/?next=/admin/",
+            {"username": "199101011234", "password": "hemligt"},
+        )
+        self.assertTrue(
+            Aktivitet.objects.filter(handelse=H.INLOGGNING, anvandare=it).exists()
+        )
+
+    def test_fel_losenord_loggas_pa_kontot(self):
+        self.assertFalse(self.client.login(personnummer="199001011234", password="fel"))
+        rad = Aktivitet.objects.get(handelse=H.INLOGGNING_MISSLYCKAD)
+        self.assertEqual(rad.anvandare, self.lakare)
+        self.assertFalse(Aktivitet.objects.filter(handelse=H.INLOGGNING).exists())
+
+    def test_okant_personnummer_loggas_utan_anvandare(self):
+        self.client.login(personnummer="200001019999", password="x")
+        rad = Aktivitet.objects.get(handelse=H.INLOGGNING_MISSLYCKAD)
+        self.assertIsNone(rad.anvandare)
+        self.assertNotIn("200001019999", rad.beskrivning)
+
+    def test_losenordet_sparas_aldrig(self):
+        self.client.login(personnummer="199001011234", password="fel-losenord-123")
+        for rad in Aktivitet.objects.all():
+            self.assertNotIn("fel-losenord-123", rad.beskrivning)

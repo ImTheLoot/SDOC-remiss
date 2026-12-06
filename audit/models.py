@@ -11,6 +11,7 @@ class Aktivitet(models.Model):
 
     class Handelse(models.TextChoices):
         INLOGGNING = "inloggning", "Inloggning"
+        INLOGGNING_MISSLYCKAD = "inloggning_misslyckad", "Misslyckad inloggning"
         REMISS_SKAPAD = "remiss_skapad", "Remiss skapad"
         LEVERERAD = "levererad", "Levererad"
         OPPNAD = "oppnad", "Öppnad"
