@@ -7,7 +7,14 @@ from referrals.models import Patient, Remiss, Tagg
 
 from .logg import logga
 from .models import Aktivitet
-from .queries import far_se_logg, synlig_logg
+from .queries import (
+    ej_levererade,
+    far_se_logg,
+    filtrera_logg,
+    obevakade_inkorgar,
+    remissens_tidslinje,
+    synlig_logg,
+)
 
 H = Aktivitet.Handelse
 
@@ -357,3 +364,141 @@ class SynligLoggTest(TestCase):
         self.client.force_login(self.ogon_admin)
         svar = self.client.get("/admin/audit/aktivitet/")
         self.assertNotContains(svar, "Vårdcentralen")
+
+
+class AdminFragorTest(TestCase):
+    """Frågorna admin ställer till loggen: tidslinje, fastnade remisser, obevakade inkorgar."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.ogon = Verksamhet.objects.create(namn="Ögonkliniken")
+        cls.vc = Verksamhet.objects.create(namn="Vårdcentralen")
+        cls.tredje = Verksamhet.objects.create(namn="Hudkliniken")
+
+        def admin_for(pnr, verksamhet):
+            return User.objects.create_user(
+                pnr, "x", yrkesroll="lakare", verksamhet=verksamhet, ar_verksamhetsadmin=True
+            )
+
+        cls.ogon_admin = admin_for("197001011234", cls.ogon)
+        cls.vc_admin = admin_for("197002021234", cls.vc)
+        cls.hud_admin = admin_for("197003031234", cls.tredje)
+        cls.superuser = User.objects.create_superuser("190001010000", "x")
+
+        cls.lakare = User.objects.create_user(
+            "199001011234", "x", yrkesroll="lakare", verksamhet=cls.ogon
+        )
+        cls.distriktslakare = User.objects.create_user(
+            "199002021234", "x", yrkesroll="distriktslakare", verksamhet=cls.vc
+        )
+        cls.patient = Patient.objects.create(
+            personnummer="198001011111", fornamn="P", efternamn="Q",
+            fodelsedatum=datetime.date(1980, 1, 1),
+        )
+        cls.retina = Inkorg.objects.create(namn="Retina", verksamhet=cls.ogon)
+        cls.retina.medlemmar.add(cls.lakare)
+        cls.glaukom = Inkorg.objects.create(namn="Glaukom", verksamhet=cls.ogon)  # ingen medlem
+
+    def skicka(self, mottagare):
+        from referrals.services import skicka_remiss
+
+        return skicka_remiss(self.distriktslakare, self.patient, mottagare)
+
+    # --- remissens_tidslinje ---
+
+    def test_tidslinjen_ar_i_ordning(self):
+        from referrals.services import oppna
+
+        remiss = self.skicka(self.retina)
+        oppna(remiss, self.lakare)
+        handelser = [r.handelse for r in remissens_tidslinje(remiss, self.ogon_admin)]
+        self.assertEqual(handelser, [H.REMISS_SKAPAD, H.LEVERERAD, H.OPPNAD])
+
+    def test_tidslinjen_visar_vem_som_oppnade_och_nar(self):
+        from referrals.services import oppna
+
+        remiss = self.skicka(self.retina)
+        oppna(remiss, self.lakare)
+        oppnad = remissens_tidslinje(remiss, self.vc_admin).get(handelse=H.OPPNAD)
+        self.assertEqual(oppnad.anvandare, self.lakare)
+        self.assertIsNotNone(oppnad.tidpunkt)
+
+    def test_avsandarens_admin_ser_hela_tidslinjen(self):
+        remiss = self.skicka(self.retina)
+        self.assertEqual(remissens_tidslinje(remiss, self.vc_admin).count(), 2)
+
+    def test_annan_verksamhet_ser_ingen_tidslinje(self):
+        remiss = self.skicka(self.retina)
+        self.assertEqual(remissens_tidslinje(remiss, self.hud_admin).count(), 0)
+        self.assertEqual(remissens_tidslinje(remiss, self.lakare).count(), 0)
+
+    # --- filtrera_logg ---
+
+    def test_filtrera_pa_handelse_och_anvandare(self):
+        logga(H.INLOGGNING, self.lakare)
+        logga(H.INLOGGNING, self.ogon_admin)
+        logga(H.INLOGGNING_MISSLYCKAD, self.lakare)
+        logg = synlig_logg(self.ogon_admin)
+        self.assertEqual(filtrera_logg(logg, handelse=H.INLOGGNING).count(), 2)
+        self.assertEqual(filtrera_logg(logg, anvandare=self.lakare).count(), 2)
+        self.assertEqual(
+            filtrera_logg(logg, anvandare=self.lakare, handelse=H.INLOGGNING).count(), 1
+        )
+        self.assertEqual(filtrera_logg(logg).count(), 3)  # inga filter = allt
+
+    def test_filtrera_pa_datum(self):
+        gammal = logga(H.INLOGGNING, self.lakare)
+        Aktivitet.objects.filter(pk=gammal.pk).update(
+            tidpunkt=gammal.tidpunkt - datetime.timedelta(days=10)
+        )
+        ny = logga(H.INLOGGNING, self.lakare)
+        logg = synlig_logg(self.ogon_admin)
+        idag = ny.tidpunkt.date()
+        self.assertEqual(list(filtrera_logg(logg, fran=idag)), [ny])
+        self.assertEqual(
+            list(filtrera_logg(logg, till=idag - datetime.timedelta(days=1))),
+            [Aktivitet.objects.get(pk=gammal.pk)],
+        )
+
+    # --- ej_levererade ---
+
+    def test_fastnad_remiss_syns_hos_mottagande_och_avsandande_admin(self):
+        fast = self.skicka(self.glaukom)
+        self.skicka(self.retina)  # levererad, ska inte synas
+        self.assertEqual(list(ej_levererade(self.ogon_admin)), [fast])
+        self.assertEqual(list(ej_levererade(self.vc_admin)), [fast])
+        self.assertEqual(list(ej_levererade(self.superuser)), [fast])
+
+    def test_fastnad_remiss_syns_inte_for_andra(self):
+        self.skicka(self.glaukom)
+        self.assertEqual(list(ej_levererade(self.hud_admin)), [])
+        self.assertEqual(list(ej_levererade(self.lakare)), [])
+
+    # --- obevakade_inkorgar ---
+
+    def test_inkorg_utan_medlemmar_ar_obevakad(self):
+        self.assertEqual(list(obevakade_inkorgar(self.ogon_admin)), [self.glaukom])
+
+    def test_inkorg_med_bara_inaktiva_medlemmar_ar_obevakad(self):
+        self.lakare.is_active = False
+        self.lakare.save()
+        self.assertEqual(
+            set(obevakade_inkorgar(self.ogon_admin)), {self.glaukom, self.retina}
+        )
+
+    def test_omdirigering_gor_inkorgen_bevakad(self):
+        self.glaukom.omdirigera_till = self.lakare
+        self.glaukom.save()
+        self.assertEqual(list(obevakade_inkorgar(self.ogon_admin)), [])
+
+    def test_omdirigering_till_inaktiv_person_racker_inte(self):
+        self.glaukom.omdirigera_till = self.distriktslakare
+        self.glaukom.save()
+        self.distriktslakare.is_active = False
+        self.distriktslakare.save()
+        self.assertEqual(list(obevakade_inkorgar(self.ogon_admin)), [self.glaukom])
+
+    def test_bara_egen_verksamhets_inkorgar(self):
+        self.assertEqual(list(obevakade_inkorgar(self.vc_admin)), [])
+        self.assertEqual(list(obevakade_inkorgar(self.lakare)), [])
+        self.assertIn(self.glaukom, obevakade_inkorgar(self.superuser))
