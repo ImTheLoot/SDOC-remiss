@@ -2,6 +2,8 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
+from audit.mixins import LoggaAdminMixin
+
 from .models import Inkorg, User, Verksamhet
 
 
@@ -20,7 +22,7 @@ class AndraUserForm(UserChangeForm):
 
 
 @admin.register(User)
-class CustomUserAdmin(UserAdmin):
+class CustomUserAdmin(LoggaAdminMixin, UserAdmin):
     add_form = SkapaUserForm
     form = AndraUserForm
     ordering = ["personnummer"]
@@ -53,12 +55,12 @@ class CustomUserAdmin(UserAdmin):
 
 
 @admin.register(Verksamhet)
-class VerksamhetAdmin(admin.ModelAdmin):
+class VerksamhetAdmin(LoggaAdminMixin, admin.ModelAdmin):
     search_fields = ["namn"]
 
 
 @admin.register(Inkorg)
-class InkorgAdmin(admin.ModelAdmin):
+class InkorgAdmin(LoggaAdminMixin, admin.ModelAdmin):
     list_display = ["namn", "verksamhet", "ar_allman", "omdirigera_till"]
     list_filter = ["verksamhet", "ar_allman"]
     search_fields = ["namn"]

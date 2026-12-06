@@ -3,7 +3,7 @@ import datetime
 from django.test import TestCase
 
 from accounts.models import Inkorg, User, Verksamhet
-from referrals.models import Patient, Remiss
+from referrals.models import Patient, Remiss, Tagg
 
 from .logg import logga
 from .models import Aktivitet
@@ -158,3 +158,96 @@ class InloggningTest(TestCase):
         self.client.login(personnummer="199001011234", password="fel-losenord-123")
         for rad in Aktivitet.objects.all():
             self.assertNotIn("fel-losenord-123", rad.beskrivning)
+
+
+class AdminAndringTest(TestCase):
+    """Ändringar i Django admin hamnar i aktivitetsloggen som ANDRAD_AV_ADMIN."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.ogon = Verksamhet.objects.create(namn="Ögonkliniken")
+        cls.admin = User.objects.create_superuser("190001010000", "x", verksamhet=cls.ogon)
+        cls.lakare = User.objects.create_user(
+            "199001011234", "x", yrkesroll="lakare", verksamhet=cls.ogon
+        )
+        cls.retina = Inkorg.objects.create(namn="Retina", verksamhet=cls.ogon)
+
+    def setUp(self):
+        self.client.force_login(self.admin)
+
+    def admin_rader(self):
+        return Aktivitet.objects.filter(handelse=H.ANDRAD_AV_ADMIN)
+
+    def test_lagga_till_loggas(self):
+        svar = self.client.post("/admin/accounts/verksamhet/add/", {"namn": "Vårdcentralen"})
+        self.assertEqual(svar.status_code, 302)  # 302 = sparat, skickas vidare
+        rad = self.admin_rader().get()
+        ny = Verksamhet.objects.get(namn="Vårdcentralen")
+        self.assertEqual(rad.anvandare, self.admin)
+        self.assertEqual(rad.verksamhet, ny)
+        self.assertIn("Lade till", rad.beskrivning)
+        self.assertIn("Vårdcentralen", rad.beskrivning)
+
+    def test_andra_loggas_med_vilka_falt(self):
+        # Admin flyttar en obevakad inkorg till en läkare (från planen)
+        svar = self.client.post(
+            f"/admin/accounts/inkorg/{self.retina.pk}/change/",
+            {
+                "namn": "Retina",
+                "verksamhet": self.ogon.pk,
+                "beskrivning": "",
+                "omdirigera_till": self.lakare.pk,
+            },
+        )
+        self.assertEqual(svar.status_code, 302)
+        rad = self.admin_rader().get()
+        self.assertEqual(rad.verksamhet, self.ogon)
+        self.assertIn("Ändrade", rad.beskrivning)
+        self.assertIn("omdirigera", rad.beskrivning.lower())
+
+    def test_massradering_loggar_en_rad_per_objekt(self):
+        taggar = [
+            Tagg.objects.create(verksamhet=self.ogon, namn=namn)
+            for namn in ["Katarakt", "Glaukom"]
+        ]
+        svar = self.client.post(
+            "/admin/referrals/tagg/",
+            {
+                "action": "delete_selected",
+                "_selected_action": [t.pk for t in taggar],
+                "post": "yes",
+            },
+        )
+        self.assertEqual(svar.status_code, 302)
+        self.assertEqual(Tagg.objects.count(), 0)
+        rader = self.admin_rader()
+        self.assertEqual(rader.count(), 2)
+        self.assertTrue(all("Raderade" in r.beskrivning for r in rader))
+
+    def test_andring_pa_remiss_kopplas_till_remissen(self):
+        patient = Patient.objects.create(
+            personnummer="198001011111", fornamn="P", efternamn="Q",
+            fodelsedatum=datetime.date(1980, 1, 1),
+        )
+        remiss = Remiss.objects.create(
+            patient=patient, avsandare=self.lakare, mottagare_inkorg=self.retina
+        )
+        svar = self.client.post(
+            f"/admin/referrals/remiss/{remiss.pk}/delete/", {"post": "yes"}
+        )
+        self.assertEqual(svar.status_code, 302)
+        rad = self.admin_rader().get()
+        self.assertEqual(rad.verksamhet, self.ogon)
+        self.assertIsNone(rad.remiss)  # remissen är raderad, länken nollställs
+
+    def test_alla_projektets_adminsidor_loggar(self):
+        """Fångar nya admin-sidor som glömmer mixinen."""
+        from django.contrib import admin as django_admin
+
+        from .mixins import LoggaAdminMixin
+
+        for modell, modeladmin in django_admin.site._registry.items():
+            app = modell._meta.app_label
+            if app in {"accounts", "referrals", "documents"}:
+                with self.subTest(modell=modell._meta.label):
+                    self.assertIsInstance(modeladmin, LoggaAdminMixin)

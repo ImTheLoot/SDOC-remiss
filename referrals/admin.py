@@ -1,16 +1,17 @@
 from django.contrib import admin
+from audit.mixins import LoggaAdminMixin
 
 from .models import Omnamnande, Oppning, Patient, Remiss, Svar, Tagg, Vidarebefordran
 
 
 @admin.register(Patient)
-class PatientAdmin(admin.ModelAdmin):
+class PatientAdmin(LoggaAdminMixin, admin.ModelAdmin):
     list_display = ["personnummer", "fornamn", "efternamn", "fodelsedatum"]
     search_fields = ["personnummer", "fornamn", "efternamn"]
 
 
 @admin.register(Tagg)
-class TaggAdmin(admin.ModelAdmin):
+class TaggAdmin(LoggaAdminMixin, admin.ModelAdmin):
     list_display = ["namn", "verksamhet", "farg"]
     list_filter = ["verksamhet"]
 
@@ -40,7 +41,7 @@ class OppningInline(admin.TabularInline):
 
 
 @admin.register(Remiss)
-class RemissAdmin(admin.ModelAdmin):
+class RemissAdmin(LoggaAdminMixin, admin.ModelAdmin):
     list_display = [
         "id",
         "patient",
@@ -58,6 +59,9 @@ class RemissAdmin(admin.ModelAdmin):
 
 
 # Egna sidor också, så man kan söka bland alla svar/omnämnanden
-admin.site.register(Svar)
-admin.site.register(Vidarebefordran)
-admin.site.register(Omnamnande)
+class LoggadAdmin(LoggaAdminMixin, admin.ModelAdmin):
+    """Vanlig admin-sida som loggar ändringar, för modeller utan egen admin-klass."""
+
+admin.site.register(Svar, LoggadAdmin)
+admin.site.register(Vidarebefordran, LoggadAdmin)
+admin.site.register(Omnamnande, LoggadAdmin)
