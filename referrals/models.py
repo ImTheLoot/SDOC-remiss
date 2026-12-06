@@ -97,14 +97,14 @@ class Remiss(models.Model):
     # Mottagare: antingen en person ELLER en inkorg
     mottagare_person = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name="mottagna_remisser",
     )
     mottagare_inkorg = models.ForeignKey(
         "accounts.Inkorg",
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name="mottagna_remisser",
@@ -131,10 +131,25 @@ class Remiss(models.Model):
     skapad = models.DateTimeField(auto_now_add=True)
     uppdaterad = models.DateTimeField(auto_now=True)
 
+    # Sätts av koden i services.py varje gång remissen når en mottagare
+    # (första leveransen, efter vidarebefordran och efter komplettering).
+    # Tom = har aldrig levererats, t.ex. skickad till en inkorg som ingen bevakar.
+    levererad = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         verbose_name = "remiss"
         verbose_name_plural = "remisser"
         ordering = ["-skapad"]  # nyast först
+        constraints = [
+            # Exakt en mottagare: antingen en person eller en inkorg, aldrig båda/ingen
+            models.CheckConstraint(
+                condition=(
+                    models.Q(mottagare_person__isnull=False, mottagare_inkorg__isnull=True)
+                    | models.Q(mottagare_person__isnull=True, mottagare_inkorg__isnull=False)
+                ),
+                name="remiss_exakt_en_mottagare",
+            ),
+        ]
 
     def __str__(self):
         return f"Remiss {self.id} – {self.patient}"
