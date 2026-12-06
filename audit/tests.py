@@ -502,3 +502,24 @@ class AdminFragorTest(TestCase):
         self.assertEqual(list(obevakade_inkorgar(self.vc_admin)), [])
         self.assertEqual(list(obevakade_inkorgar(self.lakare)), [])
         self.assertIn(self.glaukom, obevakade_inkorgar(self.superuser))
+
+
+class IndexTest(TestCase):
+    """Indexen finns i databasen (dvs. migrationen är körd)."""
+
+    def test_index_finns(self):
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            constraints = connection.introspection.get_constraints(
+                cursor, Aktivitet._meta.db_table
+            )
+        for namn in [
+            "akt_verksamhet_tid_idx",
+            "akt_remiss_tid_idx",
+            "akt_anvandare_tid_idx",
+            "akt_tid_idx",
+        ]:
+            with self.subTest(index=namn):
+                self.assertIn(namn, constraints)
+                self.assertTrue(constraints[namn]["index"])

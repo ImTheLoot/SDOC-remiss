@@ -52,6 +52,18 @@ class Aktivitet(models.Model):
         verbose_name = "aktivitet"
         verbose_name_plural = "aktiviteter"
         ordering = ["-tidpunkt"]  # nyast först
+        # Index gör det snabbt att hitta rader när loggen blir stor.
+        # Varje index matchar ett sätt loggen söks på (se audit/queries.py).
+        indexes = [
+            # Verksamhetsadminens logg, nyast först
+            models.Index(fields=["verksamhet", "-tidpunkt"], name="akt_verksamhet_tid_idx"),
+            # En remiss tidslinje, äldst först
+            models.Index(fields=["remiss", "tidpunkt"], name="akt_remiss_tid_idx"),
+            # "Vad har den här personen gjort?", nyast först
+            models.Index(fields=["anvandare", "-tidpunkt"], name="akt_anvandare_tid_idx"),
+            # Hela loggen för superuser, och filtrering på tid
+            models.Index(fields=["-tidpunkt"], name="akt_tid_idx"),
+        ]
 
     def __str__(self):
         vem = self.anvandare or "System"
