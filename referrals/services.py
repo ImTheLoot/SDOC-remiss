@@ -11,7 +11,7 @@ from django.utils import timezone
 from accounts.models import Inkorg
 from audit.models import Aktivitet
 
-from .models import Oppning, Remiss
+from .models import Oppning, Remiss, Svar
 
 S = Remiss.Status  # kortare att skriva: S.OPPNAD i stället för Remiss.Status.OPPNAD
 H = Aktivitet.Handelse  # kortare: H.LEVERERAD
@@ -185,3 +185,48 @@ def oppna(remiss, anvandare):
 
     logga(H.OPPNAD, anvandare, remiss)
     return remiss
+
+
+def _lagg_till_svar(remiss, anvandare, text, typ, ny_status, handelse, atgard):
+    """Gemensam del för besvara, avvisa och begar_komplettering.
+
+    Kontrollerar behörighet, status och text, skapar svaret,
+    ändrar status och loggar.
+    """
+    if not ar_mottagare(remiss, anvandare):
+        raise EjBehorig("Bara mottagaren kan göra detta med remissen.")
+    kontrollera_status(remiss, atgard)
+    if not text or not text.strip():
+        raise ValueError("Texten får inte vara tom.")
+
+    svar = Svar.objects.create(
+        remiss=remiss, typ=typ, text=text.strip(), forfattare=anvandare
+    )
+    remiss.status = ny_status
+    remiss.save(update_fields=["status", "uppdaterad"])
+    logga(handelse, anvandare, remiss)
+    return svar
+
+
+@transaction.atomic
+def besvara(remiss, anvandare, text):
+    """Mottagaren skickar tillbaka en bedömning. Remissen är sedan klar."""
+    return _lagg_till_svar(
+        remiss, anvandare, text,
+        typ=Svar.Typ.BEDOMNING,
+        ny_status=S.BESVARAD,
+        handelse=H.BESVARAD,
+        atgard="besvara",
+    )
+
+
+@transaction.atomic
+def avvisa(remiss, anvandare, text):
+    """Mottagaren avvisar remissen med en förklaring. Remissen är sedan klar."""
+    return _lagg_till_svar(
+        remiss, anvandare, text,
+        typ=Svar.Typ.AVVISNING,
+        ny_status=S.AVVISAD,
+        handelse=H.AVVISAD,
+        atgard="avvisa",
+    )

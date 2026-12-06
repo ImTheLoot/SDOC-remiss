@@ -5,8 +5,8 @@ from django.test import TestCase
 from accounts.models import Inkorg, User, Verksamhet
 from audit.models import Aktivitet
 
-from .models import Oppning, Patient, Remiss, Tagg
-from .services import EjBehorig, oppna, skicka_patientremiss, skicka_remiss
+from .models import Oppning, Patient, Remiss, Svar, Tagg
+from .services import EjBehorig, OgiltigStatus, avvisa, besvara, oppna, skicka_patientremiss, skicka_remiss
 
 S = Remiss.Status
 H = Aktivitet.Handelse
@@ -197,3 +197,63 @@ class OppnaTest(RemissTestCase):
         oppna(self.remiss, self.lakare)
         self.remiss.refresh_from_db()
         self.assertEqual(self.remiss.status, S.BESVARAD)
+
+class BesvaraAvvisaTest(RemissTestCase):
+    def setUp(self):
+        # En remiss till Retina som mottagaren har öppnat
+        self.remiss = skicka_remiss(self.skoterska, self.patient, self.retina)
+        oppna(self.remiss, self.lakare)
+
+    def test_besvara_skapar_bedomning_och_status_besvarad(self):
+        svar = besvara(self.remiss, self.lakare, "Kontroll om 3 månader.")
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.BESVARAD)
+        self.assertEqual(svar.typ, Svar.Typ.BEDOMNING)
+        self.assertEqual(svar.forfattare, self.lakare)
+        self.assertEqual(svar.text, "Kontroll om 3 månader.")
+
+    def test_avvisa_skapar_avvisning_och_status_avvisad(self):
+        svar = avvisa(self.remiss, self.lakare, "Ska till primärvården först.")
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.AVVISAD)
+        self.assertEqual(svar.typ, Svar.Typ.AVVISNING)
+
+    def test_loggas_med_ratt_handelse_och_anvandare(self):
+        besvara(self.remiss, self.lakare, "Svar")
+        self.assertTrue(
+            Aktivitet.objects.filter(
+                remiss=self.remiss, handelse=H.BESVARAD, anvandare=self.lakare
+            ).exists()
+        )
+
+    def test_kan_inte_besvara_innan_den_ar_oppnad(self):
+        ny = skicka_remiss(self.skoterska, self.patient, self.retina)  # LEVERERAD
+        with self.assertRaises(OgiltigStatus):
+            besvara(ny, self.lakare, "Svar")
+
+    def test_kan_inte_besvara_tva_ganger(self):
+        besvara(self.remiss, self.lakare, "Första")
+        with self.assertRaises(OgiltigStatus):
+            besvara(self.remiss, self.lakare, "Andra")
+        self.assertEqual(self.remiss.svar.count(), 1)
+
+    def test_kan_inte_avvisa_besvarad_remiss(self):
+        besvara(self.remiss, self.lakare, "Svar")
+        with self.assertRaises(OgiltigStatus):
+            avvisa(self.remiss, self.lakare, "Avvisning")
+
+    def test_bara_mottagaren_far_svara(self):
+        for obehorig in [self.skoterska, self.patientkonto, self.utomstaende]:
+            with self.assertRaises(EjBehorig):
+                besvara(self.remiss, obehorig, "Svar")
+            with self.assertRaises(EjBehorig):
+                avvisa(self.remiss, obehorig, "Avvisning")
+        self.assertEqual(self.remiss.svar.count(), 0)
+
+    def test_tom_text_ger_fel_och_inget_svar(self):
+        for tom in ["", "   ", None]:
+            with self.assertRaises(ValueError):
+                avvisa(self.remiss, self.lakare, tom)
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.OPPNAD)
+        self.assertEqual(self.remiss.svar.count(), 0)
