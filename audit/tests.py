@@ -7,6 +7,7 @@ from referrals.models import Patient, Remiss, Tagg
 
 from .logg import logga
 from .models import Aktivitet
+from .queries import far_se_logg, synlig_logg
 
 H = Aktivitet.Handelse
 
@@ -251,3 +252,108 @@ class AdminAndringTest(TestCase):
             if app in {"accounts", "referrals", "documents"}:
                 with self.subTest(modell=modell._meta.label):
                     self.assertIsInstance(modeladmin, LoggaAdminMixin)
+
+
+class SynligLoggTest(TestCase):
+    """Verksamhetsadmin ser bara sin egen verksamhets logg."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.ogon = Verksamhet.objects.create(namn="Ögonkliniken")
+        cls.vc = Verksamhet.objects.create(namn="Vårdcentralen")
+
+        cls.superuser = User.objects.create_superuser("190001010000", "x")
+        cls.ogon_admin = User.objects.create_user(
+            "197001011234", "x", yrkesroll="lakare", verksamhet=cls.ogon,
+            ar_verksamhetsadmin=True, is_staff=True,
+        )
+        cls.vc_admin = User.objects.create_user(
+            "197002021234", "x", yrkesroll="distriktslakare", verksamhet=cls.vc,
+            ar_verksamhetsadmin=True, is_staff=True,
+        )
+        cls.ogonlakare = User.objects.create_user(
+            "199001011234", "x", yrkesroll="lakare", verksamhet=cls.ogon, is_staff=True,
+        )
+        cls.distriktslakare = User.objects.create_user(
+            "199002021234", "x", yrkesroll="distriktslakare", verksamhet=cls.vc,
+        )
+
+        # En rad i varje verksamhet som inte har med remisser att göra
+        cls.ogon_rad = logga(H.INLOGGNING, cls.ogonlakare)
+        cls.vc_rad = logga(H.INLOGGNING, cls.distriktslakare)
+
+        # Vårdcentralen skickar en remiss till ögonkliniken.
+        # Raden loggas hos ögonkliniken (mottagaren).
+        patient = Patient.objects.create(
+            personnummer="198001011111", fornamn="P", efternamn="Q",
+            fodelsedatum=datetime.date(1980, 1, 1),
+        )
+        retina = Inkorg.objects.create(namn="Retina", verksamhet=cls.ogon)
+        remiss = Remiss.objects.create(
+            patient=patient, avsandare=cls.distriktslakare, mottagare_inkorg=retina
+        )
+        cls.oppnad_rad = logga(H.OPPNAD, cls.ogonlakare, remiss)
+
+    def synliga(self, anvandare):
+        return set(synlig_logg(anvandare))
+
+    def test_superuser_ser_allt(self):
+        self.assertEqual(
+            self.synliga(self.superuser), {self.ogon_rad, self.vc_rad, self.oppnad_rad}
+        )
+
+    def test_verksamhetsadmin_ser_egen_verksamhet(self):
+        self.assertEqual(self.synliga(self.ogon_admin), {self.ogon_rad, self.oppnad_rad})
+
+    def test_avsandarens_admin_ser_att_remissen_oppnats(self):
+        # "Har den kommit fram? Har någon öppnat den?" från avsändarens sida
+        self.assertEqual(self.synliga(self.vc_admin), {self.vc_rad, self.oppnad_rad})
+
+    def test_inaktiv_admin_ser_inget(self):
+        self.ogon_admin.is_active = False
+        self.ogon_admin.save()
+        self.assertEqual(self.synliga(self.ogon_admin), set())
+
+    def test_vanlig_personal_ser_inget(self):
+        self.assertEqual(self.synliga(self.ogonlakare), set())
+        self.assertFalse(far_se_logg(self.ogonlakare))
+
+    def test_admin_utan_verksamhet_ser_inget(self):
+        self.ogon_admin.verksamhet = None
+        self.ogon_admin.save()
+        self.assertEqual(self.synliga(self.ogon_admin), set())
+
+    # --- i Django admin ---
+
+    def test_verksamhetsadmin_ser_listan_med_bara_egna_rader(self):
+        self.client.force_login(self.ogon_admin)
+        svar = self.client.get("/admin/audit/aktivitet/")
+        self.assertEqual(svar.status_code, 200)
+        rader = set(svar.context["cl"].result_list)
+        self.assertIn(self.ogon_rad, rader)
+        self.assertIn(self.oppnad_rad, rader)
+        self.assertNotIn(self.vc_rad, rader)
+        # Övriga rader är adminens egen inloggning (force_login loggas också)
+        for rad in rader - {self.ogon_rad, self.oppnad_rad}:
+            self.assertEqual(rad.handelse, H.INLOGGNING)
+            self.assertEqual(rad.anvandare, self.ogon_admin)
+
+    def test_verksamhetsadmin_kan_inte_oppna_annan_verksamhets_rad(self):
+        self.client.force_login(self.ogon_admin)
+        svar = self.client.get(f"/admin/audit/aktivitet/{self.vc_rad.pk}/change/")
+        self.assertNotEqual(svar.status_code, 200)  # Django skickar tillbaka till start
+
+    def test_verksamhetsadmin_ser_audit_pa_startsidan(self):
+        self.client.force_login(self.ogon_admin)
+        svar = self.client.get("/admin/")
+        self.assertContains(svar, "/admin/audit/aktivitet/")
+
+    def test_vanlig_personal_nekas(self):
+        self.client.force_login(self.ogonlakare)  # is_staff men inte admin
+        svar = self.client.get("/admin/audit/aktivitet/")
+        self.assertEqual(svar.status_code, 403)
+
+    def test_verksamhetsfiltret_visas_bara_for_superuser(self):
+        self.client.force_login(self.ogon_admin)
+        svar = self.client.get("/admin/audit/aktivitet/")
+        self.assertNotContains(svar, "Vårdcentralen")
