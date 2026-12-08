@@ -16,22 +16,32 @@ class TaggAdmin(LoggaAdminMixin, admin.ModelAdmin):
     list_filter = ["verksamhet"]
 
 
+# Remisser och deras historik raderas aldrig: det ska alltid gå att se
+# vem som gjorde vad. En felaktig remiss avvisas i stället.
+class IngenRaderingMixin:
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 # "Inlines" visar svar, vidarebefordringar och omnämnanden direkt
 # inne på remissens sida, i stället för på separata sidor.
 class SvarInline(admin.StackedInline):
     model = Svar
     extra = 0  # visa inga tomma extra-formulär
+    can_delete = False
 
 
 class VidarebefordranInline(admin.TabularInline):
     model = Vidarebefordran
     fk_name = "remiss"
     extra = 0
+    can_delete = False
 
 
 class OmnamnandeInline(admin.TabularInline):
     model = Omnamnande
     extra = 0
+    can_delete = False
 
 class OppningInline(admin.TabularInline):
     model = Oppning
@@ -41,7 +51,7 @@ class OppningInline(admin.TabularInline):
 
 
 @admin.register(Remiss)
-class RemissAdmin(LoggaAdminMixin, admin.ModelAdmin):
+class RemissAdmin(LoggaAdminMixin, IngenRaderingMixin, admin.ModelAdmin):
     list_display = [
         "id",
         "patient",
@@ -62,6 +72,10 @@ class RemissAdmin(LoggaAdminMixin, admin.ModelAdmin):
 class LoggadAdmin(LoggaAdminMixin, admin.ModelAdmin):
     """Vanlig admin-sida som loggar ändringar, för modeller utan egen admin-klass."""
 
-admin.site.register(Svar, LoggadAdmin)
-admin.site.register(Vidarebefordran, LoggadAdmin)
-admin.site.register(Omnamnande, LoggadAdmin)
+class HistorikAdmin(IngenRaderingMixin, LoggadAdmin):
+    """Som LoggadAdmin, men utan radering."""
+
+
+admin.site.register(Svar, HistorikAdmin)
+admin.site.register(Vidarebefordran, HistorikAdmin)
+admin.site.register(Omnamnande, HistorikAdmin)

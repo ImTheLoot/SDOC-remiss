@@ -25,7 +25,7 @@ class Aktivitet(models.Model):
 
     anvandare = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,  # loggen ska finnas kvar även om användaren tas bort
+        on_delete=models.PROTECT,  # användare med loggrader kan inte raderas, avaktivera i stället
         null=True,
         blank=True,  # tom = systemet gjorde det
         related_name="aktiviteter",
@@ -40,7 +40,7 @@ class Aktivitet(models.Model):
     handelse = models.CharField(max_length=30, choices=Handelse.choices)
     remiss = models.ForeignKey(
         "referrals.Remiss",
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,  # loggen får aldrig tappa vilken remiss raden gäller
         null=True,
         blank=True,  # tom för händelser som inte gäller en remiss, t.ex. inloggning
         related_name="aktiviteter",

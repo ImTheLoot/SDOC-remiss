@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
@@ -13,6 +14,14 @@ class SkapaUserForm(UserCreationForm):
     class Meta:
         model = User
         fields = ("personnummer",)
+
+    def clean_personnummer(self):
+        pnr = self.cleaned_data["personnummer"]
+        if len(pnr) != 12 or not pnr.isdigit():
+            raise forms.ValidationError(
+                "Personnumret måste vara 12 siffror (ÅÅÅÅMMDDXXXX)."
+            )
+        return pnr
 
 
 class AndraUserForm(UserChangeForm):
@@ -52,6 +61,11 @@ class CustomUserAdmin(LoggaAdminMixin, UserAdmin):
             },
         ),
     )
+
+    # Användare raderas aldrig, då försvinner spåren av vad de gjort.
+    # Avaktivera dem i stället genom att bocka ur "Aktiv" (is_active).
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Verksamhet)

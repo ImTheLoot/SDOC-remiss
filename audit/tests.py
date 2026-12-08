@@ -240,13 +240,38 @@ class AdminAndringTest(TestCase):
         remiss = Remiss.objects.create(
             patient=patient, avsandare=self.lakare, mottagare_inkorg=self.retina
         )
+        from django.contrib import admin as django_admin
+        from django.test import RequestFactory
+
+        # Kör mixinen direkt, som admin gör när en remiss sparas
+        request = RequestFactory().post("/")
+        request.user = self.admin
+        django_admin.site._registry[Remiss].log_change(request, remiss, "")
+        rad = self.admin_rader().get()
+        self.assertEqual(rad.verksamhet, self.ogon)
+        self.assertEqual(rad.remiss, remiss)
+
+    def test_remiss_kan_inte_raderas_i_admin(self):
+        patient = Patient.objects.create(
+            personnummer="198001011111", fornamn="P", efternamn="Q",
+            fodelsedatum=datetime.date(1980, 1, 1),
+        )
+        remiss = Remiss.objects.create(
+            patient=patient, avsandare=self.lakare, mottagare_inkorg=self.retina
+        )
         svar = self.client.post(
             f"/admin/referrals/remiss/{remiss.pk}/delete/", {"post": "yes"}
         )
-        self.assertEqual(svar.status_code, 302)
-        rad = self.admin_rader().get()
-        self.assertEqual(rad.verksamhet, self.ogon)
-        self.assertIsNone(rad.remiss)  # remissen är raderad, länken nollställs
+        self.assertEqual(svar.status_code, 403)  # 403 = förbjudet
+        self.assertTrue(Remiss.objects.filter(pk=remiss.pk).exists())
+        self.assertFalse(self.admin_rader().exists())
+
+    def test_anvandare_kan_inte_raderas_i_admin(self):
+        svar = self.client.post(
+            f"/admin/accounts/user/{self.lakare.pk}/delete/", {"post": "yes"}
+        )
+        self.assertEqual(svar.status_code, 403)
+        self.assertTrue(User.objects.filter(pk=self.lakare.pk).exists())
 
     def test_alla_projektets_adminsidor_loggar(self):
         """Fångar nya admin-sidor som glömmer mixinen."""

@@ -22,6 +22,8 @@ class UserManager(BaseUserManager):
     def create_user(self, personnummer, password=None, **extra):
         if not personnummer:
             raise ValueError("Personnummer krävs")
+        if len(personnummer) != 12 or not personnummer.isdigit():
+            raise ValueError("Personnumret måste vara 12 siffror (ÅÅÅÅMMDDXXXX)")
         user = self.model(personnummer=personnummer, **extra)
         user.set_password(password)  # sparar lösenordet hashat
         user.save(using=self._db) # sparar användaren i databasen

@@ -179,7 +179,7 @@ class Svar(models.Model):
 
     remiss = models.ForeignKey(
         Remiss,
-        on_delete=models.CASCADE,  # raderas remissen försvinner dess svar
+        on_delete=models.PROTECT,  # en remiss med svar kan inte raderas
         related_name="svar",
     )
     typ = models.CharField(max_length=30, choices=Typ.choices)
@@ -209,12 +209,12 @@ class Oppning(models.Model):
 
     remiss = models.ForeignKey(
         Remiss,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="oppningar",  # remiss.oppningar.all() = vilka som har öppnat
     )
     anvandare = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,  # spåret av vem som öppnat ska finnas kvar
         related_name="oppningar",
     )
     forst_oppnad = models.DateTimeField(auto_now_add=True)  # sätts en gång
@@ -239,7 +239,7 @@ class Vidarebefordran(models.Model):
 
     remiss = models.ForeignKey(
         Remiss,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="vidarebefordringar",
     )
     utford_av = models.ForeignKey(
@@ -302,17 +302,17 @@ class Omnamnande(models.Model):
 
     remiss = models.ForeignKey(
         Remiss,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="omnamnanden",
     )
     fran = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="skickade_omnamnanden",
     )
     till = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="mottagna_omnamnanden",
     )
     meddelande = models.TextField(blank=True)  # t.ex. "Detta är din patient"
