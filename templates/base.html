@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <title>Min Hemsida</title>
+    <style>
+        body {
+            margin: 0;
+            font-family: sans-serif;
+            display: flex;
+            min-height: 100vh;
+        }
+        .sidebar {
+            width: 220px;
+            background-color: #1e293b;
+            color: white;
+            padding: 20px;
+        }
+        .sidebar a {
+            display: block;
+            color: #cbd5e1;
+            text-decoration: none;
+            padding: 10px 0;
+            font-size: 16px;
+        }
+        .sidebar a:hover {
+            color: white;
+        }
+        .content {
+            flex: 1;
+            padding: 40px;
+        }
+    </style>
+</head>
+<body>
+
+    <nav class="sidebar">
+        <h2>Remisshantering</h2>
+        <a href="{% url 'overview' %}">Översikt</a>
+        <a href="{% url 'create_referral' %}">Skapa remiss</a>
+        <a href="{% url 'my_referrals' %}">Mina remisser</a>
+        <a href="{% url 'inbox' %}">Remisskorg</a>
+        <a href="{% url 'waiting_list' %}">Väntelista</a>
+    </nav>
+
+    <main class="content">
+        {% block content %}
+        {% endblock %}
+    </main>
+
+</body>
+</html>
