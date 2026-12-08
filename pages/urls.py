@@ -7,4 +7,8 @@ urlpatterns = [
     path('my_referrals/', views.my_referrals, name='my_referrals'),
     path('inbox/', views.inbox, name='inbox'),
     path('waiting_list/', views.waiting_list, name='waiting_list'),
+    path('users/', views.users, name='users'),
+    path('groups', views.groups, name='groups'),
+    path('referral_templates/', views.referral_templates, name='referral_templates'),
+    path('activity/', views.activity, name='activity'),
 ]

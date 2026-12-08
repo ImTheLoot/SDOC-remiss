@@ -16,3 +16,15 @@ def inbox(request):
 
 def waiting_list(request):
     return render(request, 'waiting_list.html')
+
+def users(request):
+    return render(request, 'users.html')
+
+def groups(request):
+    return render(request, 'groups.html')
+
+def referral_templates(request):
+    return render(request, 'referral_templates.html')
+
+def activity(request):
+    return render(request, 'activity.html')
