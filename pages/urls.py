@@ -11,4 +11,5 @@ urlpatterns = [
     path('groups', views.groups, name='groups'),
     path('referral_templates/', views.referral_templates, name='referral_templates'),
     path('activity/', views.activity, name='activity'),
+    path('redirect/', views.redirect_user, name='redirect_user'),
 ]
