@@ -2,7 +2,7 @@ import datetime
 
 from django.test import TestCase
 
-from accounts.models import Inkorg, User, Verksamhet
+from accounts.models import Grupp, Organisation, User
 from referrals.models import Patient, Remiss, Tagg
 
 from .logg import logga
@@ -11,7 +11,7 @@ from .queries import (
     ej_levererade,
     far_se_logg,
     filtrera_logg,
-    obevakade_inkorgar,
+    obevakade_grupper,
     remissens_tidslinje,
     synlig_logg,
 )
@@ -22,54 +22,47 @@ H = Aktivitet.Handelse
 class LoggaTest(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.ogon = Verksamhet.objects.create(namn="Ögonkliniken")
-        cls.vc = Verksamhet.objects.create(namn="Vårdcentralen")
+        cls.ogon = Organisation.objects.create(namn="Ögonkliniken")
+        cls.vc = Organisation.objects.create(namn="Vårdcentralen")
         cls.lakare = User.objects.create_user(
-            "199001011234", "x", yrkesroll="lakare", verksamhet=cls.ogon
+            "199001011234", "x", yrkesroll="lakare", organisation=cls.ogon
         )
         cls.distriktslakare = User.objects.create_user(
-            "199002021234", "x", yrkesroll="distriktslakare", verksamhet=cls.vc
+            "199002021234", "x", yrkesroll="distriktslakare", organisation=cls.vc
         )
-        cls.patientkonto = User.objects.create_user("198001011111", "x")  # ingen verksamhet
+        cls.patientkonto = User.objects.create_user("198001011111", "x")  # ingen organisation
         cls.patient = Patient.objects.create(
             personnummer="198001011111",
             fornamn="Pelle",
             efternamn="Patient",
-            fodelsedatum=datetime.date(1980, 1, 1),
         )
-        cls.retina = Inkorg.objects.create(namn="Retina", verksamhet=cls.ogon)
+        cls.retina = Grupp.objects.create(namn="Retina", organisation=cls.ogon)
 
-    def test_med_remiss_hamnar_hos_mottagande_verksamhet(self):
-        # Distriktsläkaren på vårdcentralen skickar till ögonklinikens inkorg
+    def test_med_remiss_hamnar_hos_mottagande_organisation(self):
+        # Distriktsläkaren på vårdcentralen skickar till ögonklinikens grupp
         remiss = Remiss.objects.create(
-            patient=self.patient, avsandare=self.distriktslakare, mottagare_inkorg=self.retina
+            patient=self.patient, avsandare=self.distriktslakare, mottagare_grupp=self.retina
         )
         rad = logga(H.OPPNAD, self.distriktslakare, remiss)
-        self.assertEqual(rad.verksamhet, self.ogon)
+        self.assertEqual(rad.organisation, self.ogon)
 
-    def test_remiss_till_person_hamnar_hos_personens_verksamhet(self):
-        remiss = Remiss.objects.create(
-            patient=self.patient, avsandare=self.distriktslakare, mottagare_person=self.lakare
-        )
-        self.assertEqual(logga(H.LEVERERAD, None, remiss).verksamhet, self.ogon)
-
-    def test_utan_remiss_hamnar_hos_anvandarens_verksamhet(self):
+    def test_utan_remiss_hamnar_hos_anvandarens_organisation(self):
         rad = logga(H.INLOGGNING, self.distriktslakare)
-        self.assertEqual(rad.verksamhet, self.vc)
+        self.assertEqual(rad.organisation, self.vc)
         self.assertIsNone(rad.remiss)
 
-    def test_vald_verksamhet_gar_fore(self):
-        rad = logga(H.INLOGGNING, self.lakare, verksamhet=self.vc)
-        self.assertEqual(rad.verksamhet, self.vc)
+    def test_vald_organisation_gar_fore(self):
+        rad = logga(H.INLOGGNING, self.lakare, organisation=self.vc)
+        self.assertEqual(rad.organisation, self.vc)
 
-    def test_patient_utan_verksamhet(self):
+    def test_patient_utan_organisation(self):
         rad = logga(H.INLOGGNING, self.patientkonto)
-        self.assertIsNone(rad.verksamhet)
+        self.assertIsNone(rad.organisation)
 
     def test_systemet_utan_anvandare(self):
         rad = logga(H.ANDRAD_AV_ADMIN, beskrivning="Nattlig kontroll")
         self.assertIsNone(rad.anvandare)
-        self.assertIsNone(rad.verksamhet)
+        self.assertIsNone(rad.organisation)
         self.assertEqual(rad.beskrivning, "Nattlig kontroll")
 
     def test_raden_sparas(self):
@@ -127,16 +120,16 @@ class InloggningTest(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        cls.ogon = Verksamhet.objects.create(namn="Ögonkliniken")
+        cls.ogon = Organisation.objects.create(namn="Ögonkliniken")
         cls.lakare = User.objects.create_user(
-            "199001011234", "hemligt", yrkesroll="lakare", verksamhet=cls.ogon
+            "199001011234", "hemligt", yrkesroll="lakare", organisation=cls.ogon
         )
 
     def test_lyckad_inloggning_loggas(self):
         self.assertTrue(self.client.login(personnummer="199001011234", password="hemligt"))
         rad = Aktivitet.objects.get(handelse=H.INLOGGNING)
         self.assertEqual(rad.anvandare, self.lakare)
-        self.assertEqual(rad.verksamhet, self.ogon)
+        self.assertEqual(rad.organisation, self.ogon)
         self.assertIsNone(rad.remiss)
 
     def test_inloggning_via_admin_loggas(self):
@@ -173,12 +166,12 @@ class AdminAndringTest(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        cls.ogon = Verksamhet.objects.create(namn="Ögonkliniken")
-        cls.admin = User.objects.create_superuser("190001010000", "x", verksamhet=cls.ogon)
+        cls.ogon = Organisation.objects.create(namn="Ögonkliniken")
+        cls.admin = User.objects.create_superuser("190001010000", "x", organisation=cls.ogon)
         cls.lakare = User.objects.create_user(
-            "199001011234", "x", yrkesroll="lakare", verksamhet=cls.ogon
+            "199001011234", "x", yrkesroll="lakare", organisation=cls.ogon
         )
-        cls.retina = Inkorg.objects.create(namn="Retina", verksamhet=cls.ogon)
+        cls.retina = Grupp.objects.create(namn="Retina", organisation=cls.ogon)
 
     def setUp(self):
         self.client.force_login(self.admin)
@@ -187,35 +180,36 @@ class AdminAndringTest(TestCase):
         return Aktivitet.objects.filter(handelse=H.ANDRAD_AV_ADMIN)
 
     def test_lagga_till_loggas(self):
-        svar = self.client.post("/admin/accounts/verksamhet/add/", {"namn": "Vårdcentralen"})
+        svar = self.client.post("/admin/accounts/organisation/add/", {"namn": "Vårdcentralen"})
         self.assertEqual(svar.status_code, 302)  # 302 = sparat, skickas vidare
         rad = self.admin_rader().get()
-        ny = Verksamhet.objects.get(namn="Vårdcentralen")
+        ny = Organisation.objects.get(namn="Vårdcentralen")
         self.assertEqual(rad.anvandare, self.admin)
-        self.assertEqual(rad.verksamhet, ny)
+        self.assertEqual(rad.organisation, ny)
         self.assertIn("Lade till", rad.beskrivning)
         self.assertIn("Vårdcentralen", rad.beskrivning)
 
     def test_andra_loggas_med_vilka_falt(self):
-        # Admin flyttar en obevakad inkorg till en läkare (från planen)
+        # Admin flyttar en obevakad grupp till en läkare (från planen)
         svar = self.client.post(
-            f"/admin/accounts/inkorg/{self.retina.pk}/change/",
+            f"/admin/accounts/grupp/{self.retina.pk}/change/",
             {
                 "namn": "Retina",
-                "verksamhet": self.ogon.pk,
+                "organisation": self.ogon.pk,
+                "ar_aktiv": "on",
                 "beskrivning": "",
                 "omdirigera_till": self.lakare.pk,
             },
         )
         self.assertEqual(svar.status_code, 302)
         rad = self.admin_rader().get()
-        self.assertEqual(rad.verksamhet, self.ogon)
+        self.assertEqual(rad.organisation, self.ogon)
         self.assertIn("Ändrade", rad.beskrivning)
         self.assertIn("omdirigera", rad.beskrivning.lower())
 
     def test_massradering_loggar_en_rad_per_objekt(self):
         taggar = [
-            Tagg.objects.create(verksamhet=self.ogon, namn=namn)
+            Tagg.objects.create(organisation=self.ogon, namn=namn)
             for namn in ["Katarakt", "Glaukom"]
         ]
         svar = self.client.post(
@@ -235,10 +229,9 @@ class AdminAndringTest(TestCase):
     def test_andring_pa_remiss_kopplas_till_remissen(self):
         patient = Patient.objects.create(
             personnummer="198001011111", fornamn="P", efternamn="Q",
-            fodelsedatum=datetime.date(1980, 1, 1),
         )
         remiss = Remiss.objects.create(
-            patient=patient, avsandare=self.lakare, mottagare_inkorg=self.retina
+            patient=patient, avsandare=self.lakare, mottagare_grupp=self.retina
         )
         from django.contrib import admin as django_admin
         from django.test import RequestFactory
@@ -248,16 +241,15 @@ class AdminAndringTest(TestCase):
         request.user = self.admin
         django_admin.site._registry[Remiss].log_change(request, remiss, "")
         rad = self.admin_rader().get()
-        self.assertEqual(rad.verksamhet, self.ogon)
+        self.assertEqual(rad.organisation, self.ogon)
         self.assertEqual(rad.remiss, remiss)
 
     def test_remiss_kan_inte_raderas_i_admin(self):
         patient = Patient.objects.create(
             personnummer="198001011111", fornamn="P", efternamn="Q",
-            fodelsedatum=datetime.date(1980, 1, 1),
         )
         remiss = Remiss.objects.create(
-            patient=patient, avsandare=self.lakare, mottagare_inkorg=self.retina
+            patient=patient, avsandare=self.lakare, mottagare_grupp=self.retina
         )
         svar = self.client.post(
             f"/admin/referrals/remiss/{remiss.pk}/delete/", {"post": "yes"}
@@ -287,30 +279,30 @@ class AdminAndringTest(TestCase):
 
 
 class SynligLoggTest(TestCase):
-    """Verksamhetsadmin ser bara sin egen verksamhets logg."""
+    """Organisationsadmin ser bara sin egen organisations logg."""
 
     @classmethod
     def setUpTestData(cls):
-        cls.ogon = Verksamhet.objects.create(namn="Ögonkliniken")
-        cls.vc = Verksamhet.objects.create(namn="Vårdcentralen")
+        cls.ogon = Organisation.objects.create(namn="Ögonkliniken")
+        cls.vc = Organisation.objects.create(namn="Vårdcentralen")
 
         cls.superuser = User.objects.create_superuser("190001010000", "x")
         cls.ogon_admin = User.objects.create_user(
-            "197001011234", "x", yrkesroll="lakare", verksamhet=cls.ogon,
-            ar_verksamhetsadmin=True, is_staff=True,
+            "197001011234", "x", yrkesroll="lakare", organisation=cls.ogon,
+            ar_organisationsadmin=True, is_staff=True,
         )
         cls.vc_admin = User.objects.create_user(
-            "197002021234", "x", yrkesroll="distriktslakare", verksamhet=cls.vc,
-            ar_verksamhetsadmin=True, is_staff=True,
+            "197002021234", "x", yrkesroll="distriktslakare", organisation=cls.vc,
+            ar_organisationsadmin=True, is_staff=True,
         )
         cls.ogonlakare = User.objects.create_user(
-            "199001011234", "x", yrkesroll="lakare", verksamhet=cls.ogon, is_staff=True,
+            "199001011234", "x", yrkesroll="lakare", organisation=cls.ogon, is_staff=True,
         )
         cls.distriktslakare = User.objects.create_user(
-            "199002021234", "x", yrkesroll="distriktslakare", verksamhet=cls.vc,
+            "199002021234", "x", yrkesroll="distriktslakare", organisation=cls.vc,
         )
 
-        # En rad i varje verksamhet som inte har med remisser att göra
+        # En rad i varje organisation som inte har med remisser att göra
         cls.ogon_rad = logga(H.INLOGGNING, cls.ogonlakare)
         cls.vc_rad = logga(H.INLOGGNING, cls.distriktslakare)
 
@@ -318,11 +310,10 @@ class SynligLoggTest(TestCase):
         # Raden loggas hos ögonkliniken (mottagaren).
         patient = Patient.objects.create(
             personnummer="198001011111", fornamn="P", efternamn="Q",
-            fodelsedatum=datetime.date(1980, 1, 1),
         )
-        retina = Inkorg.objects.create(namn="Retina", verksamhet=cls.ogon)
+        retina = Grupp.objects.create(namn="Retina", organisation=cls.ogon)
         remiss = Remiss.objects.create(
-            patient=patient, avsandare=cls.distriktslakare, mottagare_inkorg=retina
+            patient=patient, avsandare=cls.distriktslakare, mottagare_grupp=retina
         )
         cls.oppnad_rad = logga(H.OPPNAD, cls.ogonlakare, remiss)
 
@@ -334,7 +325,7 @@ class SynligLoggTest(TestCase):
             self.synliga(self.superuser), {self.ogon_rad, self.vc_rad, self.oppnad_rad}
         )
 
-    def test_verksamhetsadmin_ser_egen_verksamhet(self):
+    def test_organisationsadmin_ser_egen_organisation(self):
         self.assertEqual(self.synliga(self.ogon_admin), {self.ogon_rad, self.oppnad_rad})
 
     def test_avsandarens_admin_ser_att_remissen_oppnats(self):
@@ -350,14 +341,14 @@ class SynligLoggTest(TestCase):
         self.assertEqual(self.synliga(self.ogonlakare), set())
         self.assertFalse(far_se_logg(self.ogonlakare))
 
-    def test_admin_utan_verksamhet_ser_inget(self):
-        self.ogon_admin.verksamhet = None
+    def test_admin_utan_organisation_ser_inget(self):
+        self.ogon_admin.organisation = None
         self.ogon_admin.save()
         self.assertEqual(self.synliga(self.ogon_admin), set())
 
     # --- i Django admin ---
 
-    def test_verksamhetsadmin_ser_listan_med_bara_egna_rader(self):
+    def test_organisationsadmin_ser_listan_med_bara_egna_rader(self):
         self.client.force_login(self.ogon_admin)
         svar = self.client.get("/admin/audit/aktivitet/")
         self.assertEqual(svar.status_code, 200)
@@ -370,12 +361,12 @@ class SynligLoggTest(TestCase):
             self.assertEqual(rad.handelse, H.INLOGGNING)
             self.assertEqual(rad.anvandare, self.ogon_admin)
 
-    def test_verksamhetsadmin_kan_inte_oppna_annan_verksamhets_rad(self):
+    def test_organisationsadmin_kan_inte_oppna_annan_organisations_rad(self):
         self.client.force_login(self.ogon_admin)
         svar = self.client.get(f"/admin/audit/aktivitet/{self.vc_rad.pk}/change/")
         self.assertNotEqual(svar.status_code, 200)  # Django skickar tillbaka till start
 
-    def test_verksamhetsadmin_ser_audit_pa_startsidan(self):
+    def test_organisationsadmin_ser_audit_pa_startsidan(self):
         self.client.force_login(self.ogon_admin)
         svar = self.client.get("/admin/")
         self.assertContains(svar, "/admin/audit/aktivitet/")
@@ -385,24 +376,24 @@ class SynligLoggTest(TestCase):
         svar = self.client.get("/admin/audit/aktivitet/")
         self.assertEqual(svar.status_code, 403)
 
-    def test_verksamhetsfiltret_visas_bara_for_superuser(self):
+    def test_organisationsfiltret_visas_bara_for_superuser(self):
         self.client.force_login(self.ogon_admin)
         svar = self.client.get("/admin/audit/aktivitet/")
         self.assertNotContains(svar, "Vårdcentralen")
 
 
 class AdminFragorTest(TestCase):
-    """Frågorna admin ställer till loggen: tidslinje, fastnade remisser, obevakade inkorgar."""
+    """Frågorna admin ställer till loggen: tidslinje, fastnade remisser, obevakade grupper."""
 
     @classmethod
     def setUpTestData(cls):
-        cls.ogon = Verksamhet.objects.create(namn="Ögonkliniken")
-        cls.vc = Verksamhet.objects.create(namn="Vårdcentralen")
-        cls.tredje = Verksamhet.objects.create(namn="Hudkliniken")
+        cls.ogon = Organisation.objects.create(namn="Ögonkliniken")
+        cls.vc = Organisation.objects.create(namn="Vårdcentralen")
+        cls.tredje = Organisation.objects.create(namn="Hudkliniken")
 
-        def admin_for(pnr, verksamhet):
+        def admin_for(pnr, organisation):
             return User.objects.create_user(
-                pnr, "x", yrkesroll="lakare", verksamhet=verksamhet, ar_verksamhetsadmin=True
+                pnr, "x", yrkesroll="lakare", organisation=organisation, ar_organisationsadmin=True
             )
 
         cls.ogon_admin = admin_for("197001011234", cls.ogon)
@@ -411,18 +402,17 @@ class AdminFragorTest(TestCase):
         cls.superuser = User.objects.create_superuser("190001010000", "x")
 
         cls.lakare = User.objects.create_user(
-            "199001011234", "x", yrkesroll="lakare", verksamhet=cls.ogon
+            "199001011234", "x", yrkesroll="lakare", organisation=cls.ogon
         )
         cls.distriktslakare = User.objects.create_user(
-            "199002021234", "x", yrkesroll="distriktslakare", verksamhet=cls.vc
+            "199002021234", "x", yrkesroll="distriktslakare", organisation=cls.vc
         )
         cls.patient = Patient.objects.create(
             personnummer="198001011111", fornamn="P", efternamn="Q",
-            fodelsedatum=datetime.date(1980, 1, 1),
         )
-        cls.retina = Inkorg.objects.create(namn="Retina", verksamhet=cls.ogon)
+        cls.retina = Grupp.objects.create(namn="Retina", organisation=cls.ogon)
         cls.retina.medlemmar.add(cls.lakare)
-        cls.glaukom = Inkorg.objects.create(namn="Glaukom", verksamhet=cls.ogon)  # ingen medlem
+        cls.glaukom = Grupp.objects.create(namn="Glaukom", organisation=cls.ogon)  # ingen medlem
 
     def skicka(self, mottagare):
         from referrals.services import skicka_remiss
@@ -437,7 +427,7 @@ class AdminFragorTest(TestCase):
         remiss = self.skicka(self.retina)
         oppna(remiss, self.lakare)
         handelser = [r.handelse for r in remissens_tidslinje(remiss, self.ogon_admin)]
-        self.assertEqual(handelser, [H.REMISS_SKAPAD, H.LEVERERAD, H.OPPNAD])
+        self.assertEqual(handelser, [H.REMISS_SKICKAD, H.LEVERERAD, H.OPPNAD])
 
     def test_tidslinjen_visar_vem_som_oppnade_och_nar(self):
         from referrals.services import oppna
@@ -452,7 +442,7 @@ class AdminFragorTest(TestCase):
         remiss = self.skicka(self.retina)
         self.assertEqual(remissens_tidslinje(remiss, self.vc_admin).count(), 2)
 
-    def test_annan_verksamhet_ser_ingen_tidslinje(self):
+    def test_annan_organisation_ser_ingen_tidslinje(self):
         remiss = self.skicka(self.retina)
         self.assertEqual(remissens_tidslinje(remiss, self.hud_admin).count(), 0)
         self.assertEqual(remissens_tidslinje(remiss, self.lakare).count(), 0)
@@ -499,34 +489,34 @@ class AdminFragorTest(TestCase):
         self.assertEqual(list(ej_levererade(self.hud_admin)), [])
         self.assertEqual(list(ej_levererade(self.lakare)), [])
 
-    # --- obevakade_inkorgar ---
+    # --- obevakade_grupper ---
 
-    def test_inkorg_utan_medlemmar_ar_obevakad(self):
-        self.assertEqual(list(obevakade_inkorgar(self.ogon_admin)), [self.glaukom])
+    def test_grupp_utan_medlemmar_ar_obevakad(self):
+        self.assertEqual(list(obevakade_grupper(self.ogon_admin)), [self.glaukom])
 
-    def test_inkorg_med_bara_inaktiva_medlemmar_ar_obevakad(self):
+    def test_grupp_med_bara_inaktiva_medlemmar_ar_obevakad(self):
         self.lakare.is_active = False
         self.lakare.save()
         self.assertEqual(
-            set(obevakade_inkorgar(self.ogon_admin)), {self.glaukom, self.retina}
+            set(obevakade_grupper(self.ogon_admin)), {self.glaukom, self.retina}
         )
 
-    def test_omdirigering_gor_inkorgen_bevakad(self):
+    def test_omdirigering_gor_gruppen_bevakad(self):
         self.glaukom.omdirigera_till = self.lakare
         self.glaukom.save()
-        self.assertEqual(list(obevakade_inkorgar(self.ogon_admin)), [])
+        self.assertEqual(list(obevakade_grupper(self.ogon_admin)), [])
 
     def test_omdirigering_till_inaktiv_person_racker_inte(self):
         self.glaukom.omdirigera_till = self.distriktslakare
         self.glaukom.save()
         self.distriktslakare.is_active = False
         self.distriktslakare.save()
-        self.assertEqual(list(obevakade_inkorgar(self.ogon_admin)), [self.glaukom])
+        self.assertEqual(list(obevakade_grupper(self.ogon_admin)), [self.glaukom])
 
-    def test_bara_egen_verksamhets_inkorgar(self):
-        self.assertEqual(list(obevakade_inkorgar(self.vc_admin)), [])
-        self.assertEqual(list(obevakade_inkorgar(self.lakare)), [])
-        self.assertIn(self.glaukom, obevakade_inkorgar(self.superuser))
+    def test_bara_egen_organisations_grupper(self):
+        self.assertEqual(list(obevakade_grupper(self.vc_admin)), [])
+        self.assertEqual(list(obevakade_grupper(self.lakare)), [])
+        self.assertIn(self.glaukom, obevakade_grupper(self.superuser))
 
 
 class IndexTest(TestCase):
@@ -540,7 +530,8 @@ class IndexTest(TestCase):
                 cursor, Aktivitet._meta.db_table
             )
         for namn in [
-            "akt_verksamhet_tid_idx",
+            "akt_organisation_tid_idx",
+            "akt_grupp_tid_idx",
             "akt_remiss_tid_idx",
             "akt_anvandare_tid_idx",
             "akt_tid_idx",
@@ -548,3 +539,103 @@ class IndexTest(TestCase):
             with self.subTest(index=namn):
                 self.assertIn(namn, constraints)
                 self.assertTrue(constraints[namn]["index"])
+
+
+class UtloggningTest(TestCase):
+    def test_utloggning_loggas(self):
+        ogon = Organisation.objects.create(namn="Ögonkliniken")
+        lakare = User.objects.create_user(
+            "199001011234", "hemligt", yrkesroll="lakare", organisation=ogon
+        )
+        self.client.login(personnummer="199001011234", password="hemligt")
+        self.client.logout()
+        rad = Aktivitet.objects.get(handelse=H.UTLOGGNING)
+        self.assertEqual(rad.anvandare, lakare)
+        self.assertEqual(rad.entitetstyp, Aktivitet.Entitetstyp.INLOGGNING)
+
+    def test_inloggning_med_bindestreck(self):
+        User.objects.create_user("199001011234", "hemligt")
+        self.assertTrue(self.client.login(personnummer="19900101-1234", password="hemligt"))
+
+
+class LoggfilterTest(TestCase):
+    """Filtren på aktivitetsloggsidan: person, händelse, entitetstyp, grupp, tid och sök."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from referrals.services import oppna, skicka_remiss
+
+        cls.ogon = Organisation.objects.create(namn="Ögonkliniken")
+        cls.admin = User.objects.create_user(
+            "197001011234", "x", yrkesroll="lakare", organisation=cls.ogon,
+            ar_organisationsadmin=True,
+        )
+        cls.lakare = User.objects.create_user(
+            "199001011234", "x", yrkesroll="lakare", organisation=cls.ogon,
+            first_name="Lisa", last_name="Läkare",
+        )
+        cls.skoterska = User.objects.create_user(
+            "199002021234", "x", yrkesroll="sjukskoterska", organisation=cls.ogon
+        )
+        cls.patient = Patient.objects.create(
+            personnummer="198001011111", fornamn="P", efternamn="Q"
+        )
+        cls.retina = Grupp.objects.create(namn="Retina", organisation=cls.ogon)
+        cls.retina.medlemmar.add(cls.lakare)
+        cls.glaukom = Grupp.objects.create(namn="Glaukom", organisation=cls.ogon)
+        cls.glaukom.medlemmar.add(cls.lakare)
+
+        cls.remiss = skicka_remiss(cls.skoterska, cls.patient, cls.retina)
+        cls.annan = skicka_remiss(cls.skoterska, cls.patient, cls.glaukom)
+        oppna(cls.remiss, cls.lakare)
+        cls.inloggning = logga(H.INLOGGNING, cls.lakare)
+        cls.logg = synlig_logg(cls.admin)
+
+    def test_remissrader_far_entitetstyp_och_grupp(self):
+        rad = Aktivitet.objects.get(remiss=self.remiss, handelse=H.OPPNAD)
+        self.assertEqual(rad.entitetstyp, Aktivitet.Entitetstyp.REMISS)
+        self.assertEqual(rad.entitet_id, str(self.remiss.pk))
+        self.assertEqual(rad.grupp, self.retina)
+
+    def test_entitetstyp(self):
+        inlogg = filtrera_logg(self.logg, entitetstyp=Aktivitet.Entitetstyp.INLOGGNING)
+        self.assertEqual(list(inlogg), [self.inloggning])
+        remissrader = filtrera_logg(self.logg, entitetstyp=Aktivitet.Entitetstyp.REMISS)
+        self.assertEqual(remissrader.count(), 5)  # 2 x skickad+levererad, 1 öppnad
+
+    def test_grupp(self):
+        self.assertEqual(filtrera_logg(self.logg, grupp=self.glaukom).count(), 2)
+
+    def test_person_och_handelse(self):
+        self.assertEqual(filtrera_logg(self.logg, anvandare=self.lakare).count(), 2)
+        self.assertEqual(filtrera_logg(self.logg, handelse=H.REMISS_SKICKAD).count(), 2)
+
+    def test_tidsintervall(self):
+        Aktivitet.objects.filter(pk=self.inloggning.pk).update(
+            tidpunkt=self.inloggning.tidpunkt - datetime.timedelta(days=10)
+        )
+        self.assertEqual(filtrera_logg(self.logg, dagar=7).count(), 5)
+        self.assertEqual(filtrera_logg(self.logg, dagar=30).count(), 6)
+
+    def test_sok(self):
+        # Namn på användaren
+        self.assertEqual(filtrera_logg(self.logg, sok="Lisa").count(), 2)
+        # Händelsens namn
+        self.assertEqual(list(filtrera_logg(self.logg, sok="öppnad")),
+                         list(filtrera_logg(self.logg, handelse=H.OPPNAD)))
+        # Remissnummer
+        self.assertEqual(
+            filtrera_logg(self.logg, sok=self.annan.remissnummer).count(), 2
+        )
+
+    def test_admin_andring_far_entitetstyp(self):
+        from django.contrib import admin as django_admin
+        from django.test import RequestFactory
+
+        request = RequestFactory().post("/")
+        request.user = self.admin
+        django_admin.site._registry[Grupp].log_change(request, self.glaukom, "")
+        rad = Aktivitet.objects.get(handelse=H.ANDRAD_AV_ADMIN)
+        self.assertEqual(rad.entitetstyp, Aktivitet.Entitetstyp.GRUPP)
+        self.assertEqual(rad.grupp, self.glaukom)
+        self.assertEqual(rad.entitet_id, str(self.glaukom.pk))
