@@ -22,6 +22,12 @@ class Aktivitet(models.Model):
         VIDAREBEFORDRAD = "vidarebefordrad", "Vidarebefordrad"
         OMNAMND = "omnamnd", "Kollega taggad"
         ANDRAD_AV_ADMIN = "andrad_av_admin", "Ändrad av admin"
+        FIL_UPPLADDAD = "fil_uppladdad", "Fil uppladdad"
+        FIL_NEDLADDAD = "fil_nedladdad", "Fil nedladdad"
+        FIL_BORTTAGEN = "fil_borttagen", "Fil borttagen"
+        FIL_SAKNAS = "fil_saknas", "Fil saknas på disk"
+        PDF_EXPORTERAD = "pdf_exporterad", "PDF exporterad"
+        ATKOMST_NEKAD = "atkomst_nekad", "Åtkomst nekad"
 
     anvandare = models.ForeignKey(
         settings.AUTH_USER_MODEL,

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="sv">
+<head><meta charset="utf-8"><title>{{ section.heading }} – {{ template.name }}</title></head>
+<body>
+  <p><a href="{% url 'remisstemplates:edit' template.pk %}">&larr; {{ template.name }}</a></p>
+  <h1>{{ section.heading }}</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ formset.management_form }}
+    {{ formset.non_form_errors }}
+    <table>
+      <tr><th>Ordning</th><th>Typ</th><th>Etikett</th><th>Hjälptext</th><th>Obligatoriskt</th><th>Alternativ</th><th>Ta bort</th></tr>
+      {% for f in formset %}
+      <tr>
+        <td>{{ f.id }}{{ f.order }}{{ f.order.errors }}</td>
+        <td>{{ f.kind }}</td>
+        <td>{{ f.label }}{{ f.label.errors }}</td>
+        <td>{{ f.help_text }}</td>
+        <td>{{ f.required }}</td>
+        <td>{{ f.choices }}</td>
+        <td>{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    <button type="submit">Spara</button>
+  </form>
+</body>
+</html>

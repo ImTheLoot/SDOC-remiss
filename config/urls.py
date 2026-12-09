@@ -16,8 +16,11 @@ Including another URLconf
 """
 
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # /media/ routas medvetet INTE - filer nås bara via files:download (behörighet + logg).
+    path("files/", include("files.urls")),
+    path("templates/", include("remisstemplates.urls")),
 ]

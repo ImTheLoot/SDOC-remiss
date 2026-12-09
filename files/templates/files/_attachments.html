@@ -1,0 +1,24 @@
+{% load files_tags %}{% files_for remiss as info %}
+<ul class="attachments">
+  {% for att in info.attachments %}
+  <li>
+    <a href="{% url 'files:download' att.pk %}">{{ att.filename }}</a>
+    {% if att.stored_file.mime_type in info.inline_types %}
+    (<a href="{% url 'files:download' att.pk %}?inline=1" target="_blank" rel="noopener">visa</a>)
+    {% endif %}
+    {% if att.kind %}<small>{{ att.kind }}</small>{% endif %}
+    <form method="post" action="{% url 'files:remove' att.pk %}" style="display:inline">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button type="submit">Ta bort</button>
+    </form>
+  </li>
+  {% empty %}
+  <li>Inga filer.</li>
+  {% endfor %}
+</ul>
+<form method="post" enctype="multipart/form-data" action="{% url 'files:upload' remiss.pk %}">
+  {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <input type="file" name="file" required>
+  <select name="kind"><option value="">–</option><option value="bilaga">Bilaga</option><option value="journal">Journal</option></select>
+  <button type="submit">Ladda upp</button>
+</form>

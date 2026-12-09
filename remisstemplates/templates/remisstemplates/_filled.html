@@ -1,0 +1,16 @@
+<div class="remiss-filled">
+  {% for section in sections %}
+  <h3>{{ section.heading }}</h3>
+  <table>
+    {% for row in section.rows %}
+    <tr>
+      <th style="text-align:left; vertical-align:top; width:35%">{{ row.label }}</th>
+      <td>
+        {% if row.image_src %}<img src="{{ row.image_src }}" alt="{{ row.text }}" style="max-width:100%; max-height:300px">
+        {% else %}{{ row.text|linebreaksbr }}{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endfor %}
+</div>

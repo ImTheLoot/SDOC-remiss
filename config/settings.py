@@ -42,6 +42,8 @@ INSTALLED_APPS = [
     "accounts",
     "referrals",
     "audit",
+    "files",
+    "remisstemplates",
 ]
 
 # Använd User-modell (inloggning med personnummer) i stället för Djangos
@@ -133,3 +135,7 @@ MAILERS = {
         "BACKEND": "django.core.mail.backends.console.EmailBackend",
     },
 }
+
+# Filer (journaler, bilagor, bilder, PDF:er)
+MEDIA_ROOT = BASE_DIR / "media"  # lokalt för dev; byt mot objektlagring sen
+FILES_MAX_UPLOAD_SIZE = 200 * 1024 * 1024  # 200 MB, räcker för journaler på flera hundra sidor
