@@ -1,6 +1,76 @@
 {% extends 'base.html' %}
 
 {% block content %}
-    <h1>Skapa remiss</h1>
-    <p>Här kan du skriva information om projektet.</p>
+<style>
+    .referral-title {
+        font-size: 12px;
+        font-weight: 500;
+        color: #333;
+        margin-bottom: 2px;
+    }
+    .createreferral-message {
+        font-size: 24px;
+        font-weight: 700;
+        color: #000000;
+        margin-bottom: 0px;
+        margin-top: 0;
+    }
+    .information-section {
+        font-size: 12px;
+        font-weight: 500;
+        color: #333;
+        margin-bottom: 40px;
+    }
+
+    .card {
+        background-color: #ffffff;
+        border: 1px solid #dcdcdc;
+        border-radius: 8px;
+        padding: 16px;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        align-items: flex-start;
+        transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        font-size: 12px;
+        font-weight: 500;
+        color: #000000;
+        text-decoration: none;
+        margin-top: 10px;
+        min-height: 250px;
+    }
+    .card-label {
+        font-size: 12px;
+        font-weight: 500;
+        color: #000000;
+        text-decoration: none;
+        margin-top: 10px;
+        line-height: 1.2;
+    }
+    
+    .card-link:hover {
+        text-decoration: underline;
+    }
+
+
+    @media (max-width: 768px) {
+        .cards-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+    <p class="referral-title">NY REMISS</p>
+ 
+    <h1 class="createreferral-message">Skapa remiss</h1>
+  
+    <div class="information-section">
+        <p>Fyll i patient, mottagare och remissinnehåll. Du kan spara som utkast eller skicka direkt.</p>
+    </div>
+
+    <div class="card">
+        <p class="card-label">Mina remisser per status</p>
+    </div>
+
 {% endblock %}
