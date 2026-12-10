@@ -15,6 +15,7 @@ from datetime import date, timedelta
 from django.core.exceptions import ValidationError
 from referrals.models import Patient, Remiss
 from referrals.services import EjBehorig, OgiltigStatus, skicka_remiss, spara_utkast
+from accounts.personnummer import normalisera
 
 from datetime import timedelta
 from django.utils import timezone
@@ -54,6 +55,7 @@ def overview(request):
 
 #personalsidor (läkare, sjuksköterskor m.fl.)
 @login_required
+@user_passes_test(is_personal, login_url='redirect_user')
 def create_referral(request):
     Grupp = Remiss._meta.get_field('mottagare_grupp').related_model
     Organisation = Grupp._meta.get_field('organisation').related_model
@@ -97,15 +99,15 @@ def create_referral(request):
             context['error'] = 'Förnamn, efternamn och personnummer måste fyllas i.'
             return render(request, 'create_referral.html', context)
 
-        # Hämta födelsedatum automatiskt från ÅÅÅÅMMDD-XXXX
-        digits = ''.join(ch for ch in personnummer if ch.isdigit())
-        fodelsedatum = None
-        if len(digits) >= 8:
-            try:
-                fodelsedatum = date(int(digits[:4]), int(digits[4:6]), int(digits[6:8]))
-            except ValueError:
-                fodelsedatum = None
+        # Normalisera + validera personnumret (ÅÅÅÅMMDD-XXXX). Patient.save()
+        # räknar själv ut födelsedatum, så det behöver vi inte göra här.
+        try:
+            personnummer = normalisera(personnummer)
+        except ValidationError as e:
+            context['error'] = e.messages[0] if e.messages else 'Ogiltigt personnummer.'
+            return render(request, 'create_referral.html', context)
 
+        # Koppla till ett eventuellt patientkonto (samma normaliserade personnummer)
         konto = User.objects.filter(personnummer=personnummer).first()
         patient_defaults = {
             'fornamn': fornamn,
@@ -114,15 +116,17 @@ def create_referral(request):
             'epost': epost,
             'adress': adress,
         }
-        if fodelsedatum:
-            patient_defaults['fodelsedatum'] = fodelsedatum
         if konto:
             patient_defaults['konto'] = konto
 
-        patient, _ = Patient.objects.update_or_create(
-            personnummer=personnummer,
-            defaults=patient_defaults,
-        )
+        try:
+            patient, _ = Patient.objects.update_or_create(
+                personnummer=personnummer,
+                defaults=patient_defaults,
+            )
+        except ValidationError as e:
+            context['error'] = e.messages[0] if e.messages else 'Ogiltigt personnummer.'
+            return render(request, 'create_referral.html', context)
 
         avsandare_grupp = (
             Grupp.objects.filter(id=int(avsandare_grupp_id)).first()
