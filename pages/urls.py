@@ -12,4 +12,7 @@ urlpatterns = [
     path('referral_templates/', views.referral_templates, name='referral_templates'),
     path('activity/', views.activity, name='activity'),
     path('redirect/', views.redirect_user, name='redirect_user'),
+    path('patient/ny_remiss/', views.patient_create_referral, name='patient_create_referral'),
+    path('patient/remisser/', views.patient_referrals, name='patient_referrals'),
+    path('patient/remisser/<int:remiss_id>/', views.patient_referral_detail, name='patient_referral_detail'),
 ]

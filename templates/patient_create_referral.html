@@ -1,0 +1,58 @@
+{% extends 'user_base.html' %}
+
+{% block content %}
+<style>
+    .patient-form { max-width: 600px; }
+    .patient-form h1 { font-size: 24px; margin-top: 0; }
+    .patient-form .hint { color: #666; font-size: 14px; margin-bottom: 24px; }
+    .patient-form label { display: block; font-weight: 600; margin: 16px 0 6px; }
+    .patient-form select,
+    .patient-form textarea {
+        width: 100%;
+        padding: 10px;
+        border: 1px solid #ccc;
+        border-radius: 3px;
+        font-family: inherit;
+        font-size: 14px;
+        box-sizing: border-box;
+    }
+    .patient-form .error-message { color: red; font-size: 12px; margin-top: 4px; }
+    .patient-form button {
+        margin-top: 20px;
+        padding: 10px 20px;
+        background-color: #007BFF;
+        color: white;
+        border: none;
+        border-radius: 3px;
+        font-size: 16px;
+        font-weight: bold;
+        cursor: pointer;
+    }
+    .patient-form button:hover { background-color: #0056b3; }
+</style>
+
+<div class="patient-form">
+    <h1>Skicka egen remiss</h1>
+    <p class="hint">
+        Remissen gäller dig: {{ request.user.patient.fornamn }} {{ request.user.patient.efternamn }}
+        ({{ request.user.patient.personnummer }}). Mottagningen bedömer den och hör av sig.
+    </p>
+
+    <form method="post">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+            <div class="error-message">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        {% for falt in form %}
+            <label for="{{ falt.id_for_label }}">{{ falt.label }}</label>
+            {{ falt }}
+            {% if falt.errors %}
+                <div class="error-message">{{ falt.errors }}</div>
+            {% endif %}
+        {% endfor %}
+
+        <button type="submit">Skicka remiss</button>
+    </form>
+</div>
+{% endblock %}

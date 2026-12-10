@@ -75,10 +75,12 @@
         <a href="{% url 'my_referrals' %}">Mina remisser</a>
         <a href="{% url 'inbox' %}">Remisskorg</a>
         <a href="{% url 'waiting_list' %}">Väntelista</a>
+        {% if request.user.is_superuser or request.user.ar_organisationsadmin %}
         <a href="{% url 'users' %}">Användare</a>
         <a href="{% url 'groups' %}">Grupper</a>
         <a href="{% url 'referral_templates' %}">Remissmallar</a>
         <a href="{% url 'activity' %}">Aktivitetslogg</a>
+        {% endif %}
 
 
 
