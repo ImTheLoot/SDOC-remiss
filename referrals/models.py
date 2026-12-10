@@ -1,5 +1,14 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
+
+from accounts.personnummer import fodelsedatum, normalisera
+
+
+class Remisstyp(models.TextChoices):
+    """Vilken sorts remiss det är. Fler typer läggs till här."""
+
+    NYBESOK = "nybesok", "Nybesök"
 
 
 class Patient(models.Model):
@@ -9,12 +18,14 @@ class Patient(models.Model):
     Inte samma sak som inloggningskontot: alla patienter loggar inte in,
     och en läkare kan också vara patient. Kopplingen görs via 'konto'.
 
+    Födelsedatum räknas ut från personnumret när patienten sparas.
     """
-    personnummer = models.CharField(max_length=12, unique=True)  # ÅÅÅÅMMDDXXXX
+    personnummer = models.CharField(max_length=13, unique=True)  # ÅÅÅÅMMDD-XXXX
     fornamn = models.CharField(max_length=100)
     efternamn = models.CharField(max_length=100)
-    fodelsedatum = models.DateField()
+    fodelsedatum = models.DateField(editable=False)  # sätts av save()
     telefon = models.CharField(max_length=20, blank=True)
+    epost = models.EmailField(blank=True)
     adress = models.CharField(max_length=300, blank=True)
     konto = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -32,14 +43,28 @@ class Patient(models.Model):
     def __str__(self):
         return f"{self.fornamn} {self.efternamn} ({self.personnummer})"
 
+    def clean(self):
+        # Körs av formulär (t.ex. admin), så att felet visas vid fältet
+        try:
+            self.personnummer = normalisera(self.personnummer)
+            self.fodelsedatum = fodelsedatum(self.personnummer)
+        except ValidationError as fel:
+            raise ValidationError({"personnummer": fel.messages})
+
+    def save(self, *args, **kwargs):
+        # Även när kod sparar direkt, utan formulär
+        self.personnummer = normalisera(self.personnummer)
+        self.fodelsedatum = fodelsedatum(self.personnummer)
+        super().save(*args, **kwargs)
+
 
 class Tagg(models.Model):
     """
-    En kategori som admin skapar för sin verksamhet, t.ex. en sjukdom eller
+    En kategori som admin skapar för sin organisation, t.ex. en sjukdom eller
     ett tillstånd som "Katarakt" eller "Diabetes".
     """
-    verksamhet = models.ForeignKey(
-        "accounts.Verksamhet",
+    organisation = models.ForeignKey(
+        "accounts.Organisation",
         on_delete=models.CASCADE,
         related_name="taggar",
     )
@@ -50,28 +75,76 @@ class Tagg(models.Model):
         verbose_name = "tagg"
         verbose_name_plural = "taggar"
         ordering = ["namn"]
-        unique_together = ["verksamhet", "namn"]  # samma namn bara en gång per klinik
+        unique_together = ["organisation", "namn"]  # samma namn bara en gång per organisation
 
     def __str__(self):
         return self.namn
 
 
+class Remissmall(models.Model):
+    """En förifylld mall som avsändare väljer när de skickar till organisationen.
+
+    Organisationsadmin bygger mallarna. Mallens frågor ("strukturerade fält")
+    ligger i 'falt' som en lista, t.ex.:
+        [{"namn": "rokare", "etikett": "Rökare?", "typ": "val", "alternativ": ["Ja", "Nej"]},
+         {"namn": "allergier", "etikett": "Allergier", "typ": "text"}]
+    Svaren sparas på remissen i Remiss.mall_data, med samma 'namn' som nycklar.
+    """
+
+    organisation = models.ForeignKey(
+        "accounts.Organisation",
+        on_delete=models.PROTECT,  # en organisation med mallar kan inte raderas
+        related_name="remissmallar",
+    )
+    namn = models.CharField(max_length=200)
+    remisstyp = models.CharField(
+        max_length=20, choices=Remisstyp.choices, default=Remisstyp.NYBESOK
+    )
+    beskrivning = models.TextField(blank=True)
+    falt = models.JSONField(default=list, blank=True)
+    ar_aktiv = models.BooleanField(default=True)  # inaktiv = går inte att välja
+    skapad = models.DateTimeField(auto_now_add=True)
+    uppdaterad = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "remissmall"
+        verbose_name_plural = "remissmallar"
+        ordering = ["organisation", "namn"]
+        unique_together = ["organisation", "namn"]
+
+    def __str__(self):
+        return f"{self.namn} ({self.organisation})"
+
+    @property
+    def faltnamn(self):
+        """Namnen på mallens fält, t.ex. {"rokare", "allergier"}."""
+        return {f.get("namn") for f in self.falt if isinstance(f, dict)}
+
+
 class Remiss(models.Model):
-    """En remiss från en avsändare till en person eller en inkorg."""
+    """En remiss från en avsändare till en grupp i en organisation.
+
+    Inom gruppen kan remissen tilldelas en handläggare.
+    Ett utkast har ännu ingen mottagare som ser det.
+    """
 
     class Prioritet(models.TextChoices):
-        AKUT = "akut", "Akut (inom 1 dag)"
-        HOG = "hog", "Hög (inom 1 vecka)"
-        NORMAL = "normal", "Normal (inom 1 månad)"
-        LAG = "lag", "Låg (inom 3 månader)"
+        # Mottagaren sätter prioriteten. Tom = "Saknar prio".
+        PRIO_1 = "1", "Prio 1"
+        PRIO_2 = "2", "Prio 2"
+        PRIO_3 = "3", "Prio 3"
 
     class Status(models.TextChoices):
+        UTKAST = "utkast", "Utkast"
         SKICKAD = "skickad", "Skickad"
         LEVERERAD = "levererad", "Levererad"
         OPPNAD = "oppnad", "Öppnad"
         KOMPLETTERING = "komplettering", "Komplettering begärd"
+        VANTELISTA = "vantelista", "Väntelista"
         BESVARAD = "besvarad", "Besvarad"
         AVVISAD = "avvisad", "Avvisad"
+
+    Remisstyp = Remisstyp  # så att man kan skriva Remiss.Remisstyp.NYBESOK
 
     # Vem remissen gäller
     patient = models.ForeignKey(
@@ -86,54 +159,65 @@ class Remiss(models.Model):
         on_delete=models.PROTECT,
         related_name="skickade_remisser",
     )
-    avsandare_inkorg = models.ForeignKey(
-        "accounts.Inkorg",
+    avsandare_grupp = models.ForeignKey(
+        "accounts.Grupp",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="skickade_remisser",  # kompletteringar syns även här
     )
 
-    # Mottagare: antingen en person ELLER en inkorg
-    mottagare_person = models.ForeignKey(
+    # Mottagare: alltid en grupp (tom bara i ett utkast)
+    mottagare_grupp = models.ForeignKey(
+        "accounts.Grupp",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="mottagna_remisser",
+    )
+    # Den i gruppen som handlägger remissen. Tom = otilldelad.
+    handlaggare = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="mottagna_remisser",
-    )
-    mottagare_inkorg = models.ForeignKey(
-        "accounts.Inkorg",
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="mottagna_remisser",
+        related_name="handlagda_remisser",
     )
 
     # Innehåll
-    text = models.TextField(blank=True)
+    remisstyp = models.CharField(
+        max_length=20, choices=Remisstyp.choices, default=Remisstyp.NYBESOK
+    )
+    anledning = models.TextField(blank=True)  # anledning till remiss
+    symtombeskrivning = models.TextField(blank=True)
+    mall = models.ForeignKey(
+        Remissmall,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="remisser",
+    )
     mall_data = models.JSONField(default=dict, blank=True)  # svaren på mallens frågor
-    # TODO: när filer/mallar-delen finns, lägg till:
-    #   mall = models.ForeignKey("documents.Mall", ...)
-    #   journaler = models.ManyToManyField("documents.Journal", ...)
+    # TODO: bilagor kommer från filer-delen (documents)
 
     # Sortering och status
     prioritet = models.CharField(
-        max_length=10, choices=Prioritet.choices, default=Prioritet.NORMAL
+        max_length=1, choices=Prioritet.choices, blank=True  # tom = saknar prio
     )
     taggar = models.ManyToManyField(Tagg, blank=True, related_name="remisser")
     status = models.CharField(
-        max_length=20, choices=Status.choices, default=Status.SKICKAD
+        max_length=20, choices=Status.choices, default=Status.UTKAST
     )
-    fran_patient = models.BooleanField(default=False)  # patientremisser går till allmän inkorg
+    fran_patient = models.BooleanField(default=False)  # patientremisser går till allmän grupp
 
-    # Tider, sätts automatiskt
+    # Tider
     skapad = models.DateTimeField(auto_now_add=True)
     uppdaterad = models.DateTimeField(auto_now=True)
+    skickad = models.DateTimeField(null=True, blank=True)  # tom = fortfarande utkast
 
     # Sätts av koden i services.py varje gång remissen når en mottagare
     # (första leveransen, efter vidarebefordran och efter komplettering).
-    # Tom = har aldrig levererats, t.ex. skickad till en inkorg som ingen bevakar.
+    # Tom = har aldrig levererats, t.ex. skickad till en grupp som ingen bevakar.
     levererad = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -141,26 +225,36 @@ class Remiss(models.Model):
         verbose_name_plural = "remisser"
         ordering = ["-skapad"]  # nyast först
         constraints = [
-            # Exakt en mottagare: antingen en person eller en inkorg, aldrig båda/ingen
+            # Bara ett utkast får sakna mottagande grupp
             models.CheckConstraint(
                 condition=(
-                    models.Q(mottagare_person__isnull=False, mottagare_inkorg__isnull=True)
-                    | models.Q(mottagare_person__isnull=True, mottagare_inkorg__isnull=False)
+                    models.Q(status="utkast") | models.Q(mottagare_grupp__isnull=False)
                 ),
-                name="remiss_exakt_en_mottagare",
+                name="remiss_skickad_har_grupp",
             ),
         ]
 
     def __str__(self):
-        return f"Remiss {self.id} – {self.patient}"
+        return f"{self.remissnummer} – {self.patient}"
 
     @property
-    def mottagande_verksamhet(self):
-        """Verksamheten som har remissen just nu (via inkorgen eller personen)."""
-        if self.mottagare_inkorg_id:
-            return self.mottagare_inkorg.verksamhet
-        if self.mottagare_person_id:
-            return self.mottagare_person.verksamhet
+    def remissnummer(self):
+        """T.ex. REM-2026-00018. Räknas ut från år och id, sparas inte."""
+        if self.pk is None:
+            return "REM-ny"
+        ar = self.skapad.year if self.skapad else ""
+        return f"REM-{ar}-{self.pk:05d}"
+
+    @property
+    def prioritet_text(self):
+        """'Prio 1' osv., eller 'Saknar prio'."""
+        return self.get_prioritet_display() if self.prioritet else "Saknar prio"
+
+    @property
+    def mottagande_organisation(self):
+        """Organisationen som har remissen just nu (via gruppen)."""
+        if self.mottagare_grupp_id:
+            return self.mottagare_grupp.organisation
         return None
 
 
@@ -231,9 +325,9 @@ class Oppning(models.Model):
 
 class Vidarebefordran(models.Model):
     """
-    Historik när en remiss flyttas till en annan person eller inkorg.
+    Historik när en remiss flyttas till en annan grupp.
 
-    Själva flytten görs genom att ändra mottagaren på Remiss.
+    Själva flytten görs genom att ändra mottagare_grupp på Remiss.
     Den här raden sparar varifrån, vart, av vem och varför.
     """
 
@@ -247,36 +341,14 @@ class Vidarebefordran(models.Model):
         on_delete=models.PROTECT,
         related_name="utforda_vidarebefordringar",
     )
-
-    # Varifrån (en av dem är ifylld)
-    fran_person = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+    fran_grupp = models.ForeignKey(
+        "accounts.Grupp",
+        on_delete=models.PROTECT,
         related_name="vidarebefordringar_fran",
     )
-    fran_inkorg = models.ForeignKey(
-        "accounts.Inkorg",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="vidarebefordringar_fran",
-    )
-
-    # Vart (en av dem är ifylld)
-    till_person = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="vidarebefordringar_till",
-    )
-    till_inkorg = models.ForeignKey(
-        "accounts.Inkorg",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+    till_grupp = models.ForeignKey(
+        "accounts.Grupp",
+        on_delete=models.PROTECT,
         related_name="vidarebefordringar_till",
     )
 
@@ -289,9 +361,7 @@ class Vidarebefordran(models.Model):
         ordering = ["tidpunkt"]  # äldst först, så man ser vägen remissen tog
 
     def __str__(self):
-        fran = self.fran_person or self.fran_inkorg
-        till = self.till_person or self.till_inkorg
-        return f"Remiss {self.remiss_id}: {fran} → {till}"
+        return f"Remiss {self.remiss_id}: {self.fran_grupp} → {self.till_grupp}"
 
 
 class Omnamnande(models.Model):

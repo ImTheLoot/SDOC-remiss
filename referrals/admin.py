@@ -1,19 +1,36 @@
 from django.contrib import admin
 from audit.mixins import LoggaAdminMixin
 
-from .models import Omnamnande, Oppning, Patient, Remiss, Svar, Tagg, Vidarebefordran
+from .models import (
+    Omnamnande,
+    Oppning,
+    Patient,
+    Remiss,
+    Remissmall,
+    Svar,
+    Tagg,
+    Vidarebefordran,
+)
 
 
 @admin.register(Patient)
 class PatientAdmin(LoggaAdminMixin, admin.ModelAdmin):
-    list_display = ["personnummer", "fornamn", "efternamn", "fodelsedatum"]
+    list_display = ["personnummer", "fornamn", "efternamn", "fodelsedatum", "telefon", "epost"]
+    readonly_fields = ["fodelsedatum"]  # räknas ut från personnumret
     search_fields = ["personnummer", "fornamn", "efternamn"]
 
 
 @admin.register(Tagg)
 class TaggAdmin(LoggaAdminMixin, admin.ModelAdmin):
-    list_display = ["namn", "verksamhet", "farg"]
-    list_filter = ["verksamhet"]
+    list_display = ["namn", "organisation", "farg"]
+    list_filter = ["organisation"]
+
+
+@admin.register(Remissmall)
+class RemissmallAdmin(LoggaAdminMixin, admin.ModelAdmin):
+    list_display = ["namn", "organisation", "remisstyp", "ar_aktiv", "uppdaterad"]
+    list_filter = ["organisation", "remisstyp", "ar_aktiv"]
+    search_fields = ["namn"]
 
 
 # Remisser och deras historik raderas aldrig: det ska alltid gå att se
@@ -53,17 +70,17 @@ class OppningInline(admin.TabularInline):
 @admin.register(Remiss)
 class RemissAdmin(LoggaAdminMixin, IngenRaderingMixin, admin.ModelAdmin):
     list_display = [
-        "id",
+        "remissnummer",
         "patient",
         "avsandare",
-        "mottagare_inkorg",
-        "mottagare_person",
+        "mottagare_grupp",
+        "handlaggare",
         "prioritet",
         "status",
-        "skapad",
+        "skickad",
     ]
-    list_filter = ["prioritet", "status", "fran_patient", "mottagare_inkorg"]
-    search_fields = ["patient__personnummer", "patient__efternamn", "text"]
+    list_filter = ["status", "prioritet", "remisstyp", "fran_patient", "mottagare_grupp"]
+    search_fields = ["patient__personnummer", "patient__efternamn", "anledning"]
     filter_horizontal = ["taggar"]
     inlines = [SvarInline, VidarebefordranInline, OmnamnandeInline, OppningInline]
 

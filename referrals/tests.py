@@ -1,11 +1,22 @@
 import datetime
 
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 
-from accounts.models import Inkorg, User, Verksamhet
+from accounts.models import Grupp, Organisation, User
 from audit.models import Aktivitet
 
-from .models import Omnamnande, Oppning, Patient, Remiss, Svar, Tagg, Vidarebefordran
+from .models import (
+    Omnamnande,
+    Oppning,
+    Patient,
+    Remiss,
+    Remissmall,
+    Svar,
+    Tagg,
+    Vidarebefordran,
+)
 from .services import (
     EjBehorig,
     OgiltigStatus,
@@ -16,34 +27,41 @@ from .services import (
     komplettera,
     omnamn,
     oppna,
+    satt_pa_vantelista,
+    satt_prioritet,
     skicka_patientremiss,
     skicka_remiss,
+    skicka_utkast,
+    spara_utkast,
+    tilldela,
+    uppdatera_utkast,
     vidarebefordra,
 )
 
 S = Remiss.Status
+P = Remiss.Prioritet
 H = Aktivitet.Handelse
 
 
 class RemissTestCase(TestCase):
-    """Gemensam testdata: en verksamhet med personal, inkorgar och en patient."""
+    """Gemensam testdata: en organisation med personal, grupper och en patient."""
 
     @classmethod
     def setUpTestData(cls):
         # Körs en gång för hela klassen. Varje test rullas tillbaka efteråt.
-        cls.ogon = Verksamhet.objects.create(namn="Ögonkliniken")
+        cls.ogon = Organisation.objects.create(namn="Ögonkliniken")
 
         cls.lakare = User.objects.create_user(
-            "199001011234", "x", yrkesroll="lakare", verksamhet=cls.ogon
+            "199001011234", "x", yrkesroll="lakare", organisation=cls.ogon
         )
         cls.skoterska = User.objects.create_user(
-            "199002021234", "x", yrkesroll="sjukskoterska", verksamhet=cls.ogon
+            "199002021234", "x", yrkesroll="sjukskoterska", organisation=cls.ogon
         )
         cls.anna = User.objects.create_user(
-            "199003031234", "x", yrkesroll="lakare", verksamhet=cls.ogon
+            "199003031234", "x", yrkesroll="lakare", organisation=cls.ogon
         )
         cls.utomstaende = User.objects.create_user(
-            "199004041234", "x", yrkesroll="lakare", verksamhet=cls.ogon
+            "199004041234", "x", yrkesroll="lakare", organisation=cls.ogon
         )
 
         cls.patientkonto = User.objects.create_user("198001011111", "x")
@@ -51,100 +69,220 @@ class RemissTestCase(TestCase):
             personnummer="198001011111",
             fornamn="Pelle",
             efternamn="Patient",
-            fodelsedatum=datetime.date(1980, 1, 1),
             konto=cls.patientkonto,
         )
 
-        cls.retina = Inkorg.objects.create(namn="Retina", verksamhet=cls.ogon)
+        cls.retina = Grupp.objects.create(namn="Retina", organisation=cls.ogon)
         cls.retina.medlemmar.add(cls.lakare)
-        cls.tom = Inkorg.objects.create(namn="Glaukom", verksamhet=cls.ogon)  # ingen medlem
-        cls.allman = Inkorg.objects.create(
-            namn="Allmän", verksamhet=cls.ogon, ar_allman=True
+        cls.tom = Grupp.objects.create(namn="Glaukom", organisation=cls.ogon)  # ingen medlem
+        cls.hornhinna = Grupp.objects.create(namn="Hornhinna", organisation=cls.ogon)
+        cls.hornhinna.medlemmar.add(cls.anna)
+        cls.allman = Grupp.objects.create(
+            namn="Allmän", organisation=cls.ogon, ar_allman=True
         )
         cls.allman.medlemmar.add(cls.skoterska)
 
-        cls.katarakt = Tagg.objects.create(verksamhet=cls.ogon, namn="Katarakt")
+        cls.katarakt = Tagg.objects.create(organisation=cls.ogon, namn="Katarakt")
+
+
+class PatientTest(TestCase):
+    def test_fodelsedatum_raknas_ut(self):
+        p = Patient.objects.create(personnummer="20020715-1234", fornamn="A", efternamn="B")
+        self.assertEqual(p.fodelsedatum, datetime.date(2002, 7, 15))
+
+    def test_personnummer_sparas_med_bindestreck(self):
+        p = Patient.objects.create(personnummer="200207151234", fornamn="A", efternamn="B")
+        self.assertEqual(p.personnummer, "20020715-1234")
+
+    def test_samordningsnummer(self):
+        p = Patient.objects.create(personnummer="20020775-1234", fornamn="A", efternamn="B")
+        self.assertEqual(p.fodelsedatum, datetime.date(2002, 7, 15))
+
+    def test_ogiltigt_datum_ger_fel(self):
+        with self.assertRaises(ValidationError):
+            Patient.objects.create(personnummer="20021315-1234", fornamn="A", efternamn="B")
+
+    def test_clean_visar_felet_vid_personnummer(self):
+        p = Patient(personnummer="123", fornamn="A", efternamn="B")
+        with self.assertRaises(ValidationError) as fel:
+            p.full_clean()
+        self.assertIn("personnummer", fel.exception.message_dict)
+
+
+class UtkastTest(RemissTestCase):
+    def test_spara_utkast_utan_mottagare(self):
+        r = spara_utkast(self.skoterska, self.patient, anledning="Synnedsättning")
+        self.assertEqual(r.status, S.UTKAST)
+        self.assertIsNone(r.mottagare_grupp)
+        self.assertIsNone(r.skickad)
+        self.assertTrue(
+            Aktivitet.objects.filter(remiss=r, handelse=H.UTKAST_SPARAT).exists()
+        )
+
+    def test_utkast_syns_bara_for_avsandaren(self):
+        r = spara_utkast(self.skoterska, self.patient, mottagare_grupp=self.retina)
+        self.assertTrue(kan_se(r, self.skoterska))
+        for annan in [self.lakare, self.patientkonto, self.anna]:
+            self.assertFalse(kan_se(r, annan))
+
+    def test_uppdatera_och_skicka(self):
+        r = spara_utkast(self.skoterska, self.patient)
+        uppdatera_utkast(
+            r, self.skoterska, mottagare_grupp=self.retina,
+            symtombeskrivning="Dimsyn", taggar=[self.katarakt],
+        )
+        skicka_utkast(r, self.skoterska)
+        r.refresh_from_db()
+        self.assertEqual(r.status, S.LEVERERAD)
+        self.assertEqual(r.symtombeskrivning, "Dimsyn")
+        self.assertIsNotNone(r.skickad)
+        self.assertEqual(list(r.taggar.all()), [self.katarakt])
+
+    def test_kan_inte_skicka_utan_grupp(self):
+        r = spara_utkast(self.skoterska, self.patient)
+        with self.assertRaises(ValueError):
+            skicka_utkast(r, self.skoterska)
+        r.refresh_from_db()
+        self.assertEqual(r.status, S.UTKAST)
+
+    def test_bara_avsandaren_far_andra_eller_skicka(self):
+        r = spara_utkast(self.skoterska, self.patient, mottagare_grupp=self.retina)
+        with self.assertRaises(EjBehorig):
+            uppdatera_utkast(r, self.lakare, anledning="Ändrad")
+        with self.assertRaises(EjBehorig):
+            skicka_utkast(r, self.lakare)
+
+    def test_skickad_remiss_ar_inget_utkast_langre(self):
+        r = skicka_remiss(self.skoterska, self.patient, self.retina)
+        with self.assertRaises(OgiltigStatus):
+            uppdatera_utkast(r, self.skoterska, anledning="Ändrad")
+        with self.assertRaises(OgiltigStatus):
+            skicka_utkast(r, self.skoterska)
+
+    def test_okant_falt_ger_fel(self):
+        with self.assertRaises(ValueError):
+            spara_utkast(self.skoterska, self.patient, status=S.BESVARAD)
+
+    def test_databasen_stoppar_skickad_remiss_utan_grupp(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Remiss.objects.create(
+                patient=self.patient, avsandare=self.skoterska, status=S.SKICKAD
+            )
 
 
 class SkickaRemissTest(RemissTestCase):
-    def test_till_inkorg_med_medlemmar_blir_levererad(self):
-        r = skicka_remiss(self.skoterska, self.patient, self.retina, text="Synnedsättning")
+    def test_till_grupp_med_medlemmar_blir_levererad(self):
+        r = skicka_remiss(
+            self.skoterska, self.patient, self.retina,
+            anledning="Synnedsättning", symtombeskrivning="Dimsyn höger öga",
+        )
         self.assertEqual(r.status, S.LEVERERAD)
         self.assertIsNotNone(r.levererad)
+        self.assertEqual(r.remisstyp, Remiss.Remisstyp.NYBESOK)
+        self.assertIsNone(r.handlaggare)
 
-    def test_till_person_blir_levererad(self):
-        r = skicka_remiss(self.skoterska, self.patient, self.lakare)
-        self.assertEqual(r.status, S.LEVERERAD)
-        self.assertEqual(r.mottagare_person, self.lakare)
-        self.assertIsNone(r.mottagare_inkorg)
-
-    def test_till_obevakad_inkorg_stannar_som_skickad(self):
+    def test_till_obevakad_grupp_stannar_som_skickad(self):
         r = skicka_remiss(self.skoterska, self.patient, self.tom)
         self.assertEqual(r.status, S.SKICKAD)
         self.assertIsNone(r.levererad)
 
-    def test_obevakad_inkorg_med_omdirigering_blir_levererad(self):
+    def test_obevakad_grupp_med_omdirigering_blir_levererad(self):
         self.tom.omdirigera_till = self.anna
         self.tom.save()
         r = skicka_remiss(self.skoterska, self.patient, self.tom)
         self.assertEqual(r.status, S.LEVERERAD)
-        self.assertEqual(r.mottagare_inkorg, self.tom)  # remissen flyttas inte
+        self.assertEqual(r.mottagare_grupp, self.tom)  # remissen flyttas inte
 
-    def test_till_inaktiv_person_stannar_som_skickad(self):
-        self.anna.is_active = False
-        self.anna.save()
-        r = skicka_remiss(self.skoterska, self.patient, self.anna)
-        self.assertEqual(r.status, S.SKICKAD)
+    def test_inaktiv_grupp_tar_inte_emot(self):
+        self.retina.ar_aktiv = False
+        self.retina.save()
+        with self.assertRaises(ValueError):
+            skicka_remiss(self.skoterska, self.patient, self.retina)
+        self.assertEqual(Remiss.objects.count(), 0)
 
-    def test_taggar_och_prioritet_sparas(self):
-        r = skicka_remiss(
-            self.skoterska, self.patient, self.retina,
-            prioritet=Remiss.Prioritet.AKUT, taggar=[self.katarakt],
-        )
-        self.assertEqual(r.prioritet, Remiss.Prioritet.AKUT)
+    def test_prioritet_saknas_tills_mottagaren_satter_den(self):
+        r = skicka_remiss(self.skoterska, self.patient, self.retina, taggar=[self.katarakt])
+        self.assertEqual(r.prioritet, "")
+        self.assertEqual(r.prioritet_text, "Saknar prio")
         self.assertEqual(list(r.taggar.all()), [self.katarakt])
 
-    def test_loggar_skapad_och_levererad(self):
+    def test_remissnummer(self):
+        r = skicka_remiss(self.skoterska, self.patient, self.retina)
+        self.assertEqual(r.remissnummer, f"REM-{r.skapad.year}-{r.pk:05d}")
+
+    def test_loggar_skickad_och_levererad(self):
         r = skicka_remiss(self.skoterska, self.patient, self.retina)
         handelser = list(
             Aktivitet.objects.filter(remiss=r).order_by("id").values_list("handelse", flat=True)
         )
-        self.assertEqual(handelser, [H.REMISS_SKAPAD, H.LEVERERAD])
+        self.assertEqual(handelser, [H.REMISS_SKICKAD, H.LEVERERAD])
         leverans = Aktivitet.objects.get(remiss=r, handelse=H.LEVERERAD)
         self.assertIsNone(leverans.anvandare)  # systemet levererade
-        self.assertEqual(leverans.verksamhet, self.ogon)
+        self.assertEqual(leverans.organisation, self.ogon)
+        self.assertEqual(leverans.grupp, self.retina)
 
     def test_patient_far_inte_anvanda_personalfunktionen(self):
         with self.assertRaises(EjBehorig):
             skicka_remiss(self.patientkonto, self.patient, self.retina)
         self.assertEqual(Remiss.objects.count(), 0)
 
-    def test_avsandarinkorg_kraver_medlemskap(self):
+    def test_avsandargrupp_kraver_medlemskap(self):
         with self.assertRaises(EjBehorig):
             skicka_remiss(
-                self.skoterska, self.patient, self.lakare, avsandare_inkorg=self.retina
+                self.skoterska, self.patient, self.hornhinna, avsandare_grupp=self.retina
             )
 
 
+class RemissmallTest(RemissTestCase):
+    def setUp(self):
+        self.mall = Remissmall.objects.create(
+            organisation=self.ogon,
+            namn="Katarakt nybesök",
+            falt=[{"namn": "visus", "etikett": "Visus", "typ": "text"}],
+        )
+
+    def test_mall_och_svar_sparas(self):
+        r = skicka_remiss(
+            self.skoterska, self.patient, self.retina,
+            mall=self.mall, mall_data={"visus": "0,5"},
+        )
+        self.assertEqual(r.mall, self.mall)
+        self.assertEqual(r.mall_data, {"visus": "0,5"})
+        self.assertEqual(self.mall.faltnamn, {"visus"})
+
+    def test_mall_fran_annan_organisation_ger_fel(self):
+        vc = Organisation.objects.create(namn="Vårdcentralen")
+        annan = Remissmall.objects.create(organisation=vc, namn="Annan")
+        with self.assertRaises(ValueError):
+            skicka_remiss(self.skoterska, self.patient, self.retina, mall=annan)
+
+    def test_inaktiv_mall_ger_fel(self):
+        self.mall.ar_aktiv = False
+        self.mall.save()
+        with self.assertRaises(ValueError):
+            skicka_remiss(self.skoterska, self.patient, self.retina, mall=self.mall)
+
+
 class SkickaPatientremissTest(RemissTestCase):
-    def test_hamnar_i_allman_inkorg(self):
+    def test_hamnar_i_allman_grupp(self):
         r = skicka_patientremiss(self.patientkonto, self.ogon, "Ont i ögat")
-        self.assertEqual(r.mottagare_inkorg, self.allman)
+        self.assertEqual(r.mottagare_grupp, self.allman)
         self.assertEqual(r.patient, self.patient)
+        self.assertEqual(r.symtombeskrivning, "Ont i ögat")
         self.assertTrue(r.fran_patient)
         self.assertEqual(r.status, S.LEVERERAD)
 
-    def test_inga_taggar_och_normal_prioritet(self):
+    def test_inga_taggar_och_ingen_prioritet(self):
         r = skicka_patientremiss(self.patientkonto, self.ogon, "Ont i ögat")
         self.assertEqual(r.taggar.count(), 0)
-        self.assertEqual(r.prioritet, Remiss.Prioritet.NORMAL)
+        self.assertEqual(r.prioritet, "")
 
     def test_konto_utan_patient_far_inte_skicka(self):
         with self.assertRaises(EjBehorig):
             skicka_patientremiss(self.lakare, self.ogon, "Hej")
 
-    def test_verksamhet_utan_allman_inkorg_ger_fel(self):
-        annan = Verksamhet.objects.create(namn="Vårdcentralen")
+    def test_organisation_utan_allman_grupp_ger_fel(self):
+        annan = Organisation.objects.create(namn="Vårdcentralen")
         with self.assertRaises(ValueError):
             skicka_patientremiss(self.patientkonto, annan, "Hej")
         self.assertEqual(Remiss.objects.count(), 0)
@@ -211,6 +349,97 @@ class OppnaTest(RemissTestCase):
         self.remiss.refresh_from_db()
         self.assertEqual(self.remiss.status, S.BESVARAD)
 
+
+class TilldelaTest(RemissTestCase):
+    def setUp(self):
+        self.remiss = skicka_remiss(self.skoterska, self.patient, self.retina)
+        self.kollega = User.objects.create_user(
+            "199006061234", "x", yrkesroll="lakare", organisation=self.ogon
+        )
+        self.retina.medlemmar.add(self.kollega)
+
+    def test_ta_arendet_sjalv(self):
+        tilldela(self.remiss, self.lakare, self.lakare)
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.handlaggare, self.lakare)
+        self.assertTrue(
+            Aktivitet.objects.filter(remiss=self.remiss, handelse=H.TILLDELAD).exists()
+        )
+
+    def test_tilldela_kollega_i_gruppen_och_ta_bort(self):
+        tilldela(self.remiss, self.lakare, self.kollega)
+        self.assertEqual(self.remiss.handlaggare, self.kollega)
+        tilldela(self.remiss, self.lakare, None)
+        self.remiss.refresh_from_db()
+        self.assertIsNone(self.remiss.handlaggare)
+
+    def test_handlaggaren_maste_vara_med_i_gruppen(self):
+        with self.assertRaises(ValueError):
+            tilldela(self.remiss, self.lakare, self.anna)
+
+    def test_bara_gruppen_far_tilldela(self):
+        with self.assertRaises(EjBehorig):
+            tilldela(self.remiss, self.skoterska, self.lakare)
+
+    def test_inte_pa_avslutad_remiss(self):
+        oppna(self.remiss, self.lakare)
+        besvara(self.remiss, self.lakare, "Svar")
+        with self.assertRaises(OgiltigStatus):
+            tilldela(self.remiss, self.lakare, self.lakare)
+
+
+class PrioritetTest(RemissTestCase):
+    def setUp(self):
+        self.remiss = skicka_remiss(self.skoterska, self.patient, self.retina)
+
+    def test_mottagaren_satter_prio(self):
+        satt_prioritet(self.remiss, self.lakare, P.PRIO_1)
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.prioritet, "1")
+        self.assertEqual(self.remiss.prioritet_text, "Prio 1")
+        rad = Aktivitet.objects.get(remiss=self.remiss, handelse=H.PRIORITET_SATT)
+        self.assertEqual(rad.beskrivning, "Prio 1")
+
+    def test_kan_tas_bort_igen(self):
+        satt_prioritet(self.remiss, self.lakare, P.PRIO_2)
+        satt_prioritet(self.remiss, self.lakare, "")
+        self.assertEqual(self.remiss.prioritet_text, "Saknar prio")
+
+    def test_avsandaren_far_inte_satta_prio(self):
+        with self.assertRaises(EjBehorig):
+            satt_prioritet(self.remiss, self.skoterska, P.PRIO_1)
+
+    def test_okand_prio_ger_fel(self):
+        with self.assertRaises(ValueError):
+            satt_prioritet(self.remiss, self.lakare, "akut")
+
+
+class VantelistaTest(RemissTestCase):
+    def setUp(self):
+        self.remiss = skicka_remiss(self.skoterska, self.patient, self.retina)
+        oppna(self.remiss, self.lakare)
+
+    def test_satt_pa_vantelista_och_besvara_sedan(self):
+        satt_pa_vantelista(self.remiss, self.lakare, "Tid om ca 6 veckor")
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.VANTELISTA)
+        rad = Aktivitet.objects.get(remiss=self.remiss, handelse=H.VANTELISTA)
+        self.assertEqual(rad.beskrivning, "Tid om ca 6 veckor")
+
+        besvara(self.remiss, self.lakare, "Patienten undersökt.")
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.BESVARAD)
+
+    def test_maste_vara_oppnad(self):
+        ny = skicka_remiss(self.skoterska, self.patient, self.retina)  # LEVERERAD
+        with self.assertRaises(OgiltigStatus):
+            satt_pa_vantelista(ny, self.lakare)
+
+    def test_bara_mottagaren(self):
+        with self.assertRaises(EjBehorig):
+            satt_pa_vantelista(self.remiss, self.skoterska)
+
+
 class BesvaraAvvisaTest(RemissTestCase):
     def setUp(self):
         # En remiss till Retina som mottagaren har öppnat
@@ -263,6 +492,12 @@ class BesvaraAvvisaTest(RemissTestCase):
                 avvisa(self.remiss, obehorig, "Avvisning")
         self.assertEqual(self.remiss.svar.count(), 0)
 
+    def test_handlaggare_utanfor_gruppen_far_svara(self):
+        # T.ex. om handläggaren senare lämnar gruppen
+        self.remiss.handlaggare = self.anna
+        self.remiss.save()
+        besvara(self.remiss, self.anna, "Svar")
+
     def test_tom_text_ger_fel_och_inget_svar(self):
         for tom in ["", "   ", None]:
             with self.assertRaises(ValueError):
@@ -271,18 +506,19 @@ class BesvaraAvvisaTest(RemissTestCase):
         self.assertEqual(self.remiss.status, S.OPPNAD)
         self.assertEqual(self.remiss.svar.count(), 0)
 
+
 class KompletteringTest(RemissTestCase):
     def setUp(self):
-        # Sjuksköterskan skickar från Allmän-inkorgen (hennes avdelning)
+        # Sjuksköterskan skickar från Allmän-gruppen (hennes avdelning)
         # till Retina, där läkaren öppnar remissen.
         self.remiss = skicka_remiss(
-            self.skoterska, self.patient, self.retina, avsandare_inkorg=self.allman
+            self.skoterska, self.patient, self.retina, avsandare_grupp=self.allman
         )
         oppna(self.remiss, self.lakare)
         self.kollega = User.objects.create_user(
-            "199005051234", "x", yrkesroll="sjukskoterska", verksamhet=self.ogon
+            "199005051234", "x", yrkesroll="sjukskoterska", organisation=self.ogon
         )
-        self.allman.medlemmar.add(self.kollega)  # samma avdelning som avsändaren
+        self.allman.medlemmar.add(self.kollega)  # samma grupp som avsändaren
 
     # --- begar_komplettering ---
 
@@ -306,7 +542,7 @@ class KompletteringTest(RemissTestCase):
         with self.assertRaises(OgiltigStatus):
             begar_komplettering(self.remiss, self.lakare, "Text")
 
-    def test_avsandarens_avdelning_kan_se_begaran(self):
+    def test_avsandarens_grupp_kan_se_begaran(self):
         begar_komplettering(self.remiss, self.lakare, "Text")
         self.assertTrue(kan_se(self.remiss, self.kollega))
 
@@ -322,7 +558,7 @@ class KompletteringTest(RemissTestCase):
         self.assertEqual(svar.typ, Svar.Typ.KOMPLETTERING)
         self.assertEqual(svar.forfattare, self.skoterska)
 
-    def test_kollega_pa_avsandarens_avdelning_kan_komplettera(self):
+    def test_kollega_i_avsandarens_grupp_kan_komplettera(self):
         begar_komplettering(self.remiss, self.lakare, "Text")
         komplettera(self.remiss, self.kollega, "Komplettering")
         self.remiss.refresh_from_db()
@@ -374,88 +610,88 @@ class KompletteringTest(RemissTestCase):
             [Svar.Typ.BEGARAN_KOMPLETTERING, Svar.Typ.KOMPLETTERING, Svar.Typ.BEDOMNING],
         )
 
+
 class VidarebefordraTest(RemissTestCase):
     def setUp(self):
-        # En remiss till Retina som läkaren har öppnat
+        # En remiss till Retina som läkaren har öppnat och tagit
         self.remiss = skicka_remiss(self.skoterska, self.patient, self.retina)
         oppna(self.remiss, self.lakare)
-        self.glaukom = Inkorg.objects.create(namn="Glaukom-team", verksamhet=self.ogon)
-        self.glaukom.medlemmar.add(self.anna)
+        tilldela(self.remiss, self.lakare, self.lakare)
 
-    def test_till_person(self):
-        flytt = vidarebefordra(self.remiss, self.lakare, self.anna, "Fel avdelning, glaukom.")
+    def test_till_annan_grupp(self):
+        flytt = vidarebefordra(self.remiss, self.lakare, self.hornhinna, "Fel grupp.")
         self.remiss.refresh_from_db()
-        self.assertEqual(self.remiss.mottagare_person, self.anna)
-        self.assertIsNone(self.remiss.mottagare_inkorg)
+        self.assertEqual(self.remiss.mottagare_grupp, self.hornhinna)
         self.assertEqual(self.remiss.status, S.LEVERERAD)
-        self.assertEqual(flytt.fran_inkorg, self.retina)
-        self.assertEqual(flytt.till_person, self.anna)
+        self.assertEqual(flytt.fran_grupp, self.retina)
+        self.assertEqual(flytt.till_grupp, self.hornhinna)
         self.assertEqual(flytt.utford_av, self.lakare)
-        self.assertEqual(flytt.meddelande, "Fel avdelning, glaukom.")
+        self.assertEqual(flytt.meddelande, "Fel grupp.")
 
-    def test_till_inkorg(self):
-        vidarebefordra(self.remiss, self.lakare, self.glaukom)
+    def test_handlaggaren_tas_bort(self):
+        vidarebefordra(self.remiss, self.lakare, self.hornhinna)
         self.remiss.refresh_from_db()
-        self.assertEqual(self.remiss.mottagare_inkorg, self.glaukom)
-        self.assertIsNone(self.remiss.mottagare_person)
-        self.assertEqual(self.remiss.status, S.LEVERERAD)
+        self.assertIsNone(self.remiss.handlaggare)
 
-    def test_ny_mottagare_ser_den_som_ny(self):
-        vidarebefordra(self.remiss, self.lakare, self.anna)
+    def test_nya_gruppen_ser_den_som_ny(self):
+        vidarebefordra(self.remiss, self.lakare, self.hornhinna)
         self.assertFalse(Oppning.objects.filter(remiss=self.remiss, anvandare=self.anna).exists())
         oppna(self.remiss, self.anna)
         self.remiss.refresh_from_db()
         self.assertEqual(self.remiss.status, S.OPPNAD)
 
-    def test_gamla_mottagaren_kan_inte_langre_se_den(self):
-        vidarebefordra(self.remiss, self.lakare, self.anna)
+    def test_gamla_gruppen_kan_inte_langre_se_den(self):
+        vidarebefordra(self.remiss, self.lakare, self.hornhinna)
         self.remiss.refresh_from_db()
         self.assertFalse(kan_se(self.remiss, self.lakare))
 
     def test_kan_vidarebefordras_flera_ganger(self):
-        vidarebefordra(self.remiss, self.lakare, self.anna)
+        vidarebefordra(self.remiss, self.lakare, self.hornhinna)
         oppna(self.remiss, self.anna)
-        vidarebefordra(self.remiss, self.anna, self.glaukom)
+        vidarebefordra(self.remiss, self.anna, self.allman)
         self.remiss.refresh_from_db()
-        self.assertEqual(self.remiss.mottagare_inkorg, self.glaukom)
+        self.assertEqual(self.remiss.mottagare_grupp, self.allman)
         self.assertEqual(self.remiss.vidarebefordringar.count(), 2)
 
-    def test_till_obevakad_inkorg_stannar_som_skickad(self):
+    def test_fran_vantelistan(self):
+        satt_pa_vantelista(self.remiss, self.lakare)
+        vidarebefordra(self.remiss, self.lakare, self.hornhinna)
+        self.remiss.refresh_from_db()
+        self.assertEqual(self.remiss.status, S.LEVERERAD)
+
+    def test_till_obevakad_grupp_stannar_som_skickad(self):
         vidarebefordra(self.remiss, self.lakare, self.tom)
         self.remiss.refresh_from_db()
         self.assertEqual(self.remiss.status, S.SKICKAD)
 
+    def test_inte_till_inaktiv_grupp(self):
+        self.hornhinna.ar_aktiv = False
+        self.hornhinna.save()
+        with self.assertRaises(ValueError):
+            vidarebefordra(self.remiss, self.lakare, self.hornhinna)
+
     def test_bara_mottagaren_far_vidarebefordra(self):
         for obehorig in [self.skoterska, self.patientkonto, self.utomstaende]:
             with self.assertRaises(EjBehorig):
-                vidarebefordra(self.remiss, obehorig, self.anna)
+                vidarebefordra(self.remiss, obehorig, self.hornhinna)
         self.assertEqual(Vidarebefordran.objects.count(), 0)
 
     def test_maste_vara_oppnad(self):
         ny = skicka_remiss(self.skoterska, self.patient, self.retina)  # LEVERERAD
         with self.assertRaises(OgiltigStatus):
-            vidarebefordra(ny, self.lakare, self.anna)
+            vidarebefordra(ny, self.lakare, self.hornhinna)
 
     def test_kan_inte_vidarebefordra_besvarad_remiss(self):
         besvara(self.remiss, self.lakare, "Svar")
         with self.assertRaises(OgiltigStatus):
-            vidarebefordra(self.remiss, self.lakare, self.anna)
+            vidarebefordra(self.remiss, self.lakare, self.hornhinna)
 
-    def test_inte_till_samma_mottagare(self):
+    def test_inte_till_samma_grupp(self):
         with self.assertRaises(ValueError):
             vidarebefordra(self.remiss, self.lakare, self.retina)
 
-    def test_inte_till_patient_eller_inaktiv_person(self):
-        self.utomstaende.is_active = False
-        self.utomstaende.save()
-        for fel in [self.patientkonto, self.utomstaende]:
-            with self.assertRaises(ValueError):
-                vidarebefordra(self.remiss, self.lakare, fel)
-        self.remiss.refresh_from_db()
-        self.assertEqual(self.remiss.mottagare_inkorg, self.retina)
-
     def test_loggar_vidarebefordrad_och_levererad(self):
-        vidarebefordra(self.remiss, self.lakare, self.anna)
+        vidarebefordra(self.remiss, self.lakare, self.hornhinna)
         senaste = list(
             Aktivitet.objects.filter(remiss=self.remiss)
             .order_by("-id")
@@ -464,6 +700,8 @@ class VidarebefordraTest(RemissTestCase):
         self.assertEqual(senaste, [H.LEVERERAD, H.VIDAREBEFORDRAD])
         logg = Aktivitet.objects.get(remiss=self.remiss, handelse=H.VIDAREBEFORDRAD)
         self.assertEqual(logg.anvandare, self.lakare)
+        self.assertEqual(logg.grupp, self.retina)  # loggad innan flytten
+
 
 class OmnamnTest(RemissTestCase):
     def setUp(self):
@@ -483,11 +721,11 @@ class OmnamnTest(RemissTestCase):
             ).exists()
         )
 
-    def test_status_och_mottagare_andras_inte(self):
+    def test_status_och_grupp_andras_inte(self):
         omnamn(self.remiss, self.lakare, self.anna)
         self.remiss.refresh_from_db()
         self.assertEqual(self.remiss.status, S.OPPNAD)
-        self.assertEqual(self.remiss.mottagare_inkorg, self.retina)
+        self.assertEqual(self.remiss.mottagare_grupp, self.retina)
 
     def test_taggad_kollega_kan_se_och_oppna(self):
         self.assertFalse(kan_se(self.remiss, self.anna))
@@ -517,6 +755,11 @@ class OmnamnTest(RemissTestCase):
         besvara(self.remiss, self.lakare, "Svar")
         omnamn(self.remiss, self.lakare, self.anna, "Kolla gärna på detta")
         self.assertEqual(self.remiss.omnamnanden.count(), 1)
+
+    def test_inte_pa_utkast(self):
+        utk = spara_utkast(self.skoterska, self.patient)
+        with self.assertRaises(OgiltigStatus):
+            omnamn(utk, self.skoterska, self.anna)
 
     def test_patient_och_utomstaende_kan_inte_tagga(self):
         for obehorig in [self.patientkonto, self.utomstaende]:

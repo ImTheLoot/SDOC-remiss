@@ -2,14 +2,14 @@
 
 Django admin anropar log_addition, log_change och log_deletions varje gång
 något läggs till, ändras eller raderas. Mixinen fångar de anropen och
-skriver även en rad i vår egen aktivitetslogg, så att verksamhetsadmin
+skriver även en rad i vår egen aktivitetslogg, så att organisationsadmin
 ser allt på ett ställe.
 
 Användning: lägg mixinen FÖRST i arvslistan.
-    class InkorgAdmin(LoggaAdminMixin, admin.ModelAdmin): ...
+    class GruppAdmin(LoggaAdminMixin, admin.ModelAdmin): ...
 """
 
-from accounts.models import Verksamhet
+from accounts.models import Grupp, Organisation
 from referrals.models import Remiss
 
 from .logg import logga
@@ -24,16 +24,16 @@ def _remiss_for(obj):
     return remiss if isinstance(remiss, Remiss) else None
 
 
-def _verksamhet_for(obj, remiss, admin_anvandare):
-    """Vilken verksamhets logg ändringen hör till."""
-    if isinstance(obj, Verksamhet):
+def _organisation_for(obj, remiss, admin_anvandare):
+    """Vilken organisations logg ändringen hör till."""
+    if isinstance(obj, Organisation):
         return obj
     if remiss is not None:
-        return remiss.mottagande_verksamhet
-    verksamhet = getattr(obj, "verksamhet", None)  # User, Inkorg, Tagg
-    if isinstance(verksamhet, Verksamhet):
-        return verksamhet
-    return admin_anvandare.verksamhet  # t.ex. Patient, som saknar verksamhet
+        return remiss.mottagande_organisation
+    organisation = getattr(obj, "organisation", None)  # User, Grupp, Tagg, Remissmall
+    if isinstance(organisation, Organisation):
+        return organisation
+    return admin_anvandare.organisation  # t.ex. Patient, som saknar organisation
 
 
 class LoggaAdminMixin:
@@ -43,7 +43,9 @@ class LoggaAdminMixin:
             Aktivitet.Handelse.ANDRAD_AV_ADMIN,
             request.user,
             remiss=remiss,
-            verksamhet=_verksamhet_for(obj, remiss, request.user),
+            organisation=_organisation_for(obj, remiss, request.user),
+            grupp=obj if isinstance(obj, Grupp) else None,
+            entitet=None if remiss is not None else obj,
             beskrivning=text,
         )
 

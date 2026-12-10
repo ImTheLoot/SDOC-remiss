@@ -6,9 +6,11 @@ from .queries import far_se_logg, synlig_logg
 
 @admin.register(Aktivitet)
 class AktivitetAdmin(admin.ModelAdmin):
-    list_display = ["tidpunkt", "anvandare", "handelse", "remiss", "verksamhet"]
-    list_filter = ["handelse", "verksamhet"]
-    search_fields = ["anvandare__personnummer", "beskrivning"]
+    list_display = [
+        "tidpunkt", "anvandare", "handelse", "entitetstyp", "remiss", "grupp", "organisation",
+    ]
+    list_filter = ["handelse", "entitetstyp", "organisation"]
+    search_fields = ["anvandare__personnummer", "anvandare__last_name", "beskrivning"]
     date_hierarchy = "tidpunkt"  # klickbar datumnavigering överst i listan
 
     # Loggen ska gå att läsa men aldrig ändras, inte ens av superuser.
@@ -32,7 +34,7 @@ class AktivitetAdmin(admin.ModelAdmin):
         return synlig_logg(request.user)
 
     def get_list_filter(self, request):
-        # Verksamhetsadmin ska inte se en lista över alla verksamheter
+        # Organisationsadmin ska inte se en lista över alla organisationer
         if request.user.is_superuser:
             return self.list_filter
-        return ["handelse"]
+        return ["handelse", "entitetstyp"]

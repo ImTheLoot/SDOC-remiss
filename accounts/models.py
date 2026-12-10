@@ -1,15 +1,18 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
+from django.core.exceptions import ValidationError
 from django.db import models
 
+from .personnummer import normalisera
 
-class Verksamhet(models.Model):
-    """En vårdverksamhet, t.ex. en ögonklinik eller en vårdcentral."""
+
+class Organisation(models.Model):
+    """En vårdgivare, t.ex. en ögonklinik eller en vårdcentral."""
 
     namn = models.CharField(max_length=200)
 
     class Meta:
-        verbose_name = "verksamhet"
-        verbose_name_plural = "verksamheter"
+        verbose_name = "organisation"
+        verbose_name_plural = "organisationer"
         ordering = ["namn"]
 
     def __str__(self):
@@ -22,8 +25,7 @@ class UserManager(BaseUserManager):
     def create_user(self, personnummer, password=None, **extra):
         if not personnummer:
             raise ValueError("Personnummer krävs")
-        if len(personnummer) != 12 or not personnummer.isdigit():
-            raise ValueError("Personnumret måste vara 12 siffror (ÅÅÅÅMMDDXXXX)")
+        personnummer = normalisera(personnummer)  # kastar ValidationError om fel
         user = self.model(personnummer=personnummer, **extra)
         user.set_password(password)  # sparar lösenordet hashat
         user.save(using=self._db) # sparar användaren i databasen
@@ -34,30 +36,40 @@ class UserManager(BaseUserManager):
         extra.setdefault("is_superuser", True)
         return self.create_user(personnummer, password, **extra)
 
+    def get_by_natural_key(self, personnummer):
+        """Används vid inloggning: går att logga in med eller utan bindestreck."""
+        try:
+            personnummer = normalisera(personnummer)
+        except ValidationError:
+            pass  # hittas inte, och inloggningen misslyckas som vanligt
+        return super().get_by_natural_key(personnummer)
+
 
 class User(AbstractUser):
-    """Alla som kan logga in: personal, admins och patienter."""
+    """Alla som kan logga in: personal, organisationsadmins och patienter."""
 
     class Yrkesroll(models.TextChoices):
+        EJ_ANGIVEN = "ej_angiven", "Ej angiven"
         LAKARE = "lakare", "Läkare"
         SJUKSKOTERSKA = "sjukskoterska", "Sjuksköterska"
+        DISTRIKTSSKOTERSKA = "distriktsskoterska", "Distriktssköterska"
         DISTRIKTSLAKARE = "distriktslakare", "Distriktsläkare"
 
     username = None  # ta bort Djangos vanliga användarnamn
-    personnummer = models.CharField(max_length=12, unique=True)  # ÅÅÅÅMMDDXXXX
-    yrkesroll = models.CharField(
-        max_length=30, choices=Yrkesroll.choices, blank=True  # tomt = ingen personal
-    )
-    verksamhet = models.ForeignKey(
-        Verksamhet,
+    personnummer = models.CharField(max_length=13, unique=True)  # ÅÅÅÅMMDD-XXXX
+    # Tomt = ingen personal (t.ex. ett patientkonto).
+    # "Ej angiven" = personal som ännu inte fått en yrkesroll.
+    yrkesroll = models.CharField(max_length=30, choices=Yrkesroll.choices, blank=True)
+    organisation = models.ForeignKey(
+        Organisation,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="anvandare",
     )
-    # Verksamhetsadmin (t.ex. överläkare): hanterar användare, grupper och mallar
-    # i sin egen verksamhet. Inte samma sak som is_superuser (IT/systemadmin).
-    ar_verksamhetsadmin = models.BooleanField(default=False)
+    # Organisationsadmin (t.ex. överläkare): hanterar användare, grupper och
+    # mallar i sin egen organisation. Inte samma sak som is_superuser (IT).
+    ar_organisationsadmin = models.BooleanField(default=False)
 
     USERNAME_FIELD = "personnummer"  # detta loggar man in med
     REQUIRED_FIELDS = []
@@ -73,51 +85,49 @@ class User(AbstractUser):
 
     @property
     def ar_personal(self):
-        """True om användaren jobbar i vården (har en yrkesroll)."""
+        """True om användaren jobbar i vården (har en yrkesroll, även "Ej angiven")."""
         return bool(self.yrkesroll)
 
     @property
     def ar_patient(self):
-        """True om användaren har en kopplad patientrad.
-
-        Kräver att Patient.konto får related_name="patient" när Patient-modellen skrivs.
-        """
+        """True om användaren har en kopplad patientrad (Patient.konto)."""
         return hasattr(self, "patient")
 
 
-class Inkorg(models.Model):
-    """En delad inkorg, t.ex. en subspecialitet ("Retina") eller en avdelning.
+class Grupp(models.Model):
+    """En specialistgrupp i en organisation, t.ex. "Retina" eller "Läkare".
 
-    Medlemmarna ser alla remisser som skickas hit. En användare kan vara med
-    i flera inkorgar (som roller på Discord). Den personliga inkorgen är ingen
-    rad här, den är bara remisser där mottagare_person är användaren.
+    Remisser skickas alltid till en grupp, och gruppens remisskorg visar dem.
+    Inom gruppen kan en remiss tilldelas en handläggare (Remiss.handlaggare).
+    En användare kan vara med i flera grupper.
     """
 
     namn = models.CharField(max_length=200)
-    verksamhet = models.ForeignKey(
-        Verksamhet,
+    organisation = models.ForeignKey(
+        Organisation,
         on_delete=models.CASCADE,
-        related_name="inkorgar",
+        related_name="grupper",
     )
     medlemmar = models.ManyToManyField(
         User,
         blank=True,
-        related_name="inkorgar",  # user.inkorgar.all() = mina delade inkorgar
+        related_name="grupper",  # user.grupper.all() = mina grupper
     )
     beskrivning = models.TextField(blank=True)
     ar_allman = models.BooleanField(default=False)  # dit patienternas remisser hamnar
+    ar_aktiv = models.BooleanField(default=True)  # inaktiv = går inte att skicka till
     omdirigera_till = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="omdirigerade_inkorgar",  # när ingen bevakar inkorgen
+        related_name="omdirigerade_grupper",  # när ingen bevakar gruppen
     )
 
     class Meta:
-        verbose_name = "inkorg"
-        verbose_name_plural = "inkorgar"
-        ordering = ["verksamhet", "namn"]
+        verbose_name = "grupp"
+        verbose_name_plural = "grupper"
+        ordering = ["organisation", "namn"]
 
     def __str__(self):
-        return f"{self.namn} ({self.verksamhet})"
+        return f"{self.namn} ({self.organisation})"
