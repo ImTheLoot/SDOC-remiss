@@ -1,6 +1,143 @@
 {% extends base_template %}
 
+
 {% block content %}
-    <h1>Översikt</h1>
-    <p>Välkommen! Klicka runt i menyn till vänster.</p>
+<style>
+    .overview-title {
+        font-size: 12px;
+        font-weight: 500;
+        color: #333;
+        margin-bottom: 2px;
+    }
+    .welcome-message {
+        font-size: 24px;
+        font-weight: 700;
+        color: #000000;
+        margin-bottom: 20px;
+        margin-top: 0;
+    }
+    .sender-section {
+        font-size: 12px;
+        font-weight: 500;
+        color: #333;
+        margin-bottom: 40px;
+    }
+
+    .cards-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 24px;
+        margin-top: 20px;
+    }
+    .card {
+        background-color: #ffffff;
+        border: 1px solid #dcdcdc;
+        border-radius: 8px;
+        padding: 20px;
+        text-align: left;
+        transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+    }
+    .card-label {
+        font-size: 14px;
+        font-weight: 500;
+        color: #424040;
+        margin: 0 0 5px 0;
+    }
+    .card-number {
+        font-size: 30px;
+        font-weight: 700;
+        color: #333;
+        line-height: 1.1;
+        margin: 0 0 5px 0;
+    }
+    .card-link {
+        font-size: 12px;
+        font-weight: 500;
+        color: #007BFF;
+        text-decoration: none;
+        align-self: flex-start;
+    }
+    .card-longer {
+        background-color: #ffffff;
+        border: 1px solid #dcdcdc;
+        border-radius: 8px;
+        padding: 16px;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        align-items: flex-start;
+        transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        font-size: 12px;
+        font-weight: 500;
+        color: #000000;
+        text-decoration: none;
+        margin-top: 10px;
+        min-height: 250px;
+    }
+    .card-create-referral {
+        background-color: #566fdb;
+        border: 1px solid #dcdcdc;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;  
+        padding: 14px 28px;
+        font-size: 12px;
+        font-weight: 500;
+        color: #ffffff;
+        text-decoration: none;
+        margin-top: 10px;
+        max-width: 150px;
+        line-height: 1.2;
+    }
+    
+    .card-link:hover {
+        text-decoration: underline;
+    }
+
+
+    @media (max-width: 768px) {
+        .cards-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+    <p class="overview-title">Översikt</p>
+ 
+    <h1 class="welcome-message">Välkommen, {{ request.user.first_name|default:request.user.username }}!</h1>
+  
+    <div class="sender-section">
+        <p>Avsändare</p>
+    </div>
+
+    <div class="cards-grid">
+        <div class="card">
+        <div>
+            <p class="card-label">Utkast</p>
+            <p class="card-number">{{ drafts_count|default:0 }}</p>
+        </div>
+        <a href="{% url 'my_referrals' %}" class="card-link">Visa lista →</a>
+    </div>
+        <div class="card">
+        <div>
+            <p class="card-label">Inkomna remisser</p>
+            <p class="card-number">{{ inbox_count|default:0 }}</p>
+        </div>
+        <a href="{% url 'inbox' %}" class="card-link">Visa lista →</a>
+    </div>
+        <div class="card">
+        <div>
+            <p class="card-label">Väntelista</p>
+            <p class="card-number">{{ waiting_count|default:0 }}</p>
+        </div>
+        <a href="{% url 'waiting_list' %}" class="card-link">Hantera →</a>
+    </div>
+    </div>
+    <div class="card-longer">
+        <p class="card-label">Mina remisser per status</p>
+    </div>
+    <a href="{% url 'create_referral' %}" class="card-create-referral">Skapa ny remiss</a>    
+
 {% endblock %}
