@@ -1,6 +1,391 @@
 {% extends 'base.html' %}
 
 {% block content %}
-    <h1>Grupper</h1>
-    <p>Här kan du se dina grupper.</p>
+<style>
+    .users-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 24px;
+        margin-bottom: 20px;
+    }
+    .overview-title {
+        font-size: 12px;
+        font-weight: 500;
+        color: #64748b;
+        margin: 0 0 4px 0;
+    }
+    .welcome-message {
+        font-size: 24px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0 0 6px 0;
+    }
+    .users-subtitle {
+        font-size: 13px;
+        color: #475569;
+        margin: 0;
+    }
+    .btn-create-user {
+        background-color: #2563eb;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 10px 18px;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-family: inherit;
+        white-space: nowrap;
+    }
+    .btn-create-user:hover { background-color: #1d4ed8; }
+
+    .users-card {
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        overflow-x: auto;
+    }
+    .users-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+    }
+    .users-table th {
+        font-size: 13px;
+        font-weight: 500;
+        color: #64748b;
+        padding: 14px 20px;
+        border-bottom: 1px solid #e2e8f0;
+        white-space: nowrap;
+    }
+    .users-table td {
+        padding: 16px 20px;
+        font-size: 14px;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+    }
+    .users-table tr:last-child td { border-bottom: none; }
+    .users-table tr:hover { background-color: #f8fafc; }
+    .cell-name { font-weight: 600; color: #1e293b; }
+    .cell-muted { color: #64748b; }
+
+    .badge-allman {
+        display: inline-block;
+        background-color: #dbeafe;
+        color: #1e40af;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 12px;
+        border-radius: 999px;
+    }
+    .badge-status {
+        display: inline-block;
+        background-color: #ffffff;
+        border: 1px solid #cbd5e1;
+        color: #1e293b;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 12px;
+        border-radius: 999px;
+    }
+    .badge-status.inactive { color: #94a3b8; background-color: #f8fafc; }
+
+    /* Modal */
+    .modal-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background-color: rgba(15, 23, 42, 0.45);
+        z-index: 1000;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 48px 16px;
+        overflow-y: auto;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal-card {
+        background-color: #ffffff;
+        border-radius: 12px;
+        width: 100%;
+        max-width: 520px;
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
+    }
+    .modal-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 20px 24px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .modal-head h2 { margin: 0; font-size: 18px; font-weight: 700; color: #0f172a; }
+    .modal-close {
+        background: none; border: none; font-size: 22px; line-height: 1;
+        color: #64748b; cursor: pointer;
+    }
+    .modal-body { padding: 20px 24px; }
+    .form-field { margin-bottom: 16px; }
+    .form-field > label {
+        display: block; font-size: 13px; font-weight: 600;
+        color: #334155; margin-bottom: 6px;
+    }
+    .form-field input[type="text"],
+    .form-field textarea {
+        width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1;
+        border-radius: 8px; padding: 9px 12px; font-size: 14px;
+        color: #1e293b; font-family: inherit;
+    }
+    .form-field input:focus, .form-field textarea:focus {
+        outline: none; border-color: #2563eb;
+    }
+    .form-field ul {
+        list-style: none; margin: 0; padding: 0;
+        display: flex; flex-wrap: wrap; gap: 8px 16px;
+    }
+    .form-field ul li label {
+        font-weight: 500; display: inline-flex; align-items: center;
+        gap: 6px; margin: 0;
+    }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; }
+    .form-error { color: #dc2626; font-size: 12px; margin-top: 4px; }
+    .modal-foot {
+        display: flex; justify-content: flex-end; gap: 12px;
+        padding: 16px 24px; border-top: 1px solid #e2e8f0;
+    }
+    .btn-cancel {
+        background-color: #ffffff; border: 1px solid #cbd5e1; color: #1e293b;
+        font-size: 14px; font-weight: 600; padding: 9px 16px;
+        border-radius: 8px; cursor: pointer; font-family: inherit;
+    }
+    .btn-submit {
+        background-color: #2563eb; border: none; color: #ffffff;
+        font-size: 14px; font-weight: 600; padding: 9px 18px;
+        border-radius: 8px; cursor: pointer; font-family: inherit;
+    }
+    .btn-submit:hover { background-color: #1d4ed8; }
+
+    .actions-cell {
+        display: flex; justify-content: flex-end; align-items: center; gap: 12px;
+    }
+    .users-table th:last-child, .users-table td:last-child { text-align: right; }
+    .btn-edit {
+        background-color: #ffffff; border: 1px solid #cbd5e1; color: #1e293b;
+        font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 6px;
+        cursor: pointer; font-family: inherit;
+    }
+    .btn-edit:hover { background-color: #f8fafc; }
+    .btn-delete {
+        background: none; border: none; color: #dc2626; font-size: 13px;
+        font-weight: 600; cursor: pointer; padding: 0; font-family: inherit;
+    }
+    .btn-delete:hover { text-decoration: underline; }
+</style>
+
+<div class="users-header">
+    <div>
+        <p class="overview-title">Administration</p>
+        <h1 class="welcome-message">Grupper</h1>
+        <p class="users-subtitle">Grupper (remisskorgar) som remisser skickas till. Lägg till medlemmar för att ge dem tillgång.</p>
+    </div>
+    {% if kan_skapa %}
+    <button type="button" class="btn-create-user" onclick="oppnaSkapaModal()">+ Skapa grupp</button>
+    {% endif %}
+</div>
+
+{% if messages %}
+<div style="margin-bottom: 16px;">
+    {% for message in messages %}
+    <div style="background-color: {% if message.tags == 'error' %}#fef2f2; border: 1px solid #fecaca; color: #991b1b{% else %}#ecfdf5; border: 1px solid #a7f3d0; color: #065f46{% endif %}; padding: 10px 14px; border-radius: 8px; font-size: 14px;">{{ message }}</div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<div class="users-card">
+    <table class="users-table">
+        <thead>
+            <tr>
+                <th>Namn</th>
+                <th>Beskrivning</th>
+                <th>Medlemmar</th>
+                <th>Typ</th>
+                <th>Status</th>
+                {% if kan_skapa %}<th style="text-align:right;">Åtgärder</th>{% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rader %}
+            {% with g=row.g %}
+            <tr>
+                <td class="cell-name">{{ g.namn }}</td>
+                <td class="cell-muted">{{ g.beskrivning|default:"—" }}</td>
+                <td class="cell-muted">{{ g.medlemmar.count }} medlem(mar)</td>
+                <td>
+                    {% if g.ar_allman %}
+                        <span class="badge-allman">Allmän</span>
+                    {% else %}
+                        <span class="cell-muted">Specialist</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if g.ar_aktiv %}
+                        <span class="badge-status">Aktiv</span>
+                    {% else %}
+                        <span class="badge-status inactive">Inaktiv</span>
+                    {% endif %}
+                </td>
+                {% if kan_skapa %}
+                <td>
+                    <div class="actions-cell">
+                        <button type="button" class="btn-edit" onclick="oppnaRedigeraModal({{ g.id }})">Redigera</button>
+                        {% if row.har_remisser %}
+                            <span class="cell-muted" title="Gruppen har remisser och kan inte tas bort" style="font-size:13px;">Har remisser</span>
+                        {% else %}
+                        <form method="post" action="{% url 'delete_group' g.id %}" style="margin:0;"
+                              onsubmit="return confirm('Ta bort gruppen &quot;{{ g.namn|escapejs }}&quot;? Detta går inte att ångra.');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn-delete">Ta bort</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                </td>
+                {% endif %}
+            </tr>
+            {% endwith %}
+            {% empty %}
+            <tr>
+                <td colspan="6" class="cell-muted" style="text-align: center; padding: 32px;">
+                    Inga grupper än.
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if kan_skapa %}
+<!-- Modal: skapa grupp -->
+<div class="modal-overlay{% if oppna_modal %} open{% endif %}" id="skapaModal">
+    <div class="modal-card">
+        <form method="post" action="{% url 'groups' %}">
+            {% csrf_token %}
+            <div class="modal-head">
+                <h2>Skapa grupp</h2>
+                <button type="button" class="modal-close" onclick="stangSkapaModal()" aria-label="Stäng">&times;</button>
+            </div>
+            <div class="modal-body">
+                {% if skapa_form.non_field_errors %}<div class="form-error">{{ skapa_form.non_field_errors }}</div>{% endif %}
+
+                <div class="form-field">
+                    <label for="{{ skapa_form.namn.id_for_label }}">Namn</label>
+                    {{ skapa_form.namn }}
+                    {% for e in skapa_form.namn.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                <div class="form-field">
+                    <label for="{{ skapa_form.beskrivning.id_for_label }}">Beskrivning</label>
+                    {{ skapa_form.beskrivning }}
+                    {% for e in skapa_form.beskrivning.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                {% if skapa_form.medlemmar.field.queryset.exists %}
+                <div class="form-field">
+                    <label>Medlemmar</label>
+                    {{ skapa_form.medlemmar }}
+                    {% for e in skapa_form.medlemmar.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                {% endif %}
+                <div class="form-field">
+                    <div class="checkbox-row">
+                        {{ skapa_form.ar_allman }}
+                        <label for="{{ skapa_form.ar_allman.id_for_label }}" style="margin:0;">{{ skapa_form.ar_allman.label }}</label>
+                    </div>
+                    {% for e in skapa_form.ar_allman.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                <div class="form-field">
+                    <div class="checkbox-row">
+                        {{ skapa_form.ar_aktiv }}
+                        <label for="{{ skapa_form.ar_aktiv.id_for_label }}" style="margin:0;">{{ skapa_form.ar_aktiv.label }}</label>
+                    </div>
+                    {% for e in skapa_form.ar_aktiv.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn-cancel" onclick="stangSkapaModal()">Avbryt</button>
+                <button type="submit" class="btn-submit">Skapa grupp</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: redigera grupp (en per rad) -->
+{% for row in rader %}
+{% with g=row.g f=row.form %}
+<div class="modal-overlay{% if oppna_redigera_id == g.id %} open{% endif %}" id="redigeraModal{{ g.id }}">
+    <div class="modal-card">
+        <form method="post" action="{% url 'edit_group' g.id %}">
+            {% csrf_token %}
+            <div class="modal-head">
+                <h2>Redigera grupp</h2>
+                <button type="button" class="modal-close" onclick="stangModal('redigeraModal{{ g.id }}')" aria-label="Stäng">&times;</button>
+            </div>
+            <div class="modal-body">
+                {% if f.non_field_errors %}<div class="form-error">{{ f.non_field_errors }}</div>{% endif %}
+                <div class="form-field">
+                    <label for="{{ f.namn.id_for_label }}">Namn</label>
+                    {{ f.namn }}
+                    {% for e in f.namn.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                <div class="form-field">
+                    <label for="{{ f.beskrivning.id_for_label }}">Beskrivning</label>
+                    {{ f.beskrivning }}
+                    {% for e in f.beskrivning.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                {% if f.medlemmar.field.queryset.exists %}
+                <div class="form-field">
+                    <label>Medlemmar</label>
+                    {{ f.medlemmar }}
+                    {% for e in f.medlemmar.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                {% endif %}
+                <div class="form-field">
+                    <div class="checkbox-row">
+                        {{ f.ar_allman }}
+                        <label for="{{ f.ar_allman.id_for_label }}" style="margin:0;">{{ f.ar_allman.label }}</label>
+                    </div>
+                </div>
+                <div class="form-field">
+                    <div class="checkbox-row">
+                        {{ f.ar_aktiv }}
+                        <label for="{{ f.ar_aktiv.id_for_label }}" style="margin:0;">{{ f.ar_aktiv.label }}</label>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn-cancel" onclick="stangModal('redigeraModal{{ g.id }}')">Avbryt</button>
+                <button type="submit" class="btn-submit">Spara ändringar</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endwith %}
+{% endfor %}
+
+<script>
+    function oppnaSkapaModal() { document.getElementById('skapaModal').classList.add('open'); }
+    function stangSkapaModal() { stangModal('skapaModal'); }
+    function oppnaRedigeraModal(id) { document.getElementById('redigeraModal' + id).classList.add('open'); }
+    function stangModal(id) { document.getElementById(id).classList.remove('open'); }
+    document.querySelectorAll('.modal-overlay').forEach(function (overlay) {
+        overlay.addEventListener('click', function (e) {
+            if (e.target === this) this.classList.remove('open');
+        });
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            document.querySelectorAll('.modal-overlay.open').forEach(function (m) {
+                m.classList.remove('open');
+            });
+        }
+    });
+</script>
+{% endif %}
 {% endblock %}
