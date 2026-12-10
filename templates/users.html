@@ -176,6 +176,142 @@
     .btn-toggle-status:hover {
         text-decoration: underline;
     }
+
+    /* Modal för att skapa konto */
+    .modal-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background-color: rgba(15, 23, 42, 0.45);
+        z-index: 1000;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 48px 16px;
+        overflow-y: auto;
+    }
+    .modal-overlay.open {
+        display: flex;
+    }
+    .modal-card {
+        background-color: #ffffff;
+        border-radius: 12px;
+        width: 100%;
+        max-width: 520px;
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
+    }
+    .modal-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 20px 24px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .modal-head h2 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+        color: #0f172a;
+    }
+    .modal-close {
+        background: none;
+        border: none;
+        font-size: 22px;
+        line-height: 1;
+        color: #64748b;
+        cursor: pointer;
+    }
+    .modal-body {
+        padding: 20px 24px;
+    }
+    .form-field {
+        margin-bottom: 16px;
+    }
+    .form-field label {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        color: #334155;
+        margin-bottom: 6px;
+    }
+    .form-field input[type="text"],
+    .form-field input[type="email"],
+    .form-field input[type="password"],
+    .form-field select {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 9px 12px;
+        font-size: 14px;
+        color: #1e293b;
+        font-family: inherit;
+    }
+    .form-field input:focus,
+    .form-field select:focus {
+        outline: none;
+        border-color: #2563eb;
+    }
+    .form-field .checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .form-field .checkbox-row input { width: auto; }
+    .form-field ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+    }
+    .form-field ul li label {
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0;
+    }
+    .form-help {
+        font-size: 12px;
+        color: #94a3b8;
+        margin-top: 4px;
+    }
+    .form-error {
+        color: #dc2626;
+        font-size: 12px;
+        margin-top: 4px;
+    }
+    .modal-foot {
+        display: flex;
+        justify-content: flex-end;
+        gap: 12px;
+        padding: 16px 24px;
+        border-top: 1px solid #e2e8f0;
+    }
+    .btn-cancel {
+        background-color: #ffffff;
+        border: 1px solid #cbd5e1;
+        color: #1e293b;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 9px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-family: inherit;
+    }
+    .btn-submit {
+        background-color: #2563eb;
+        border: none;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 9px 18px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-family: inherit;
+    }
+    .btn-submit:hover { background-color: #1d4ed8; }
 </style>
 
 <div class="users-header">
@@ -184,8 +320,16 @@
         <h1 class="welcome-message">Användare</h1>
         <p class="users-subtitle">Hantera användare, yrkesroller, behörigheter och gruppmedlemskap inom din organisation.</p>
     </div>
-    <a href="{% url 'create_user' %}" class="btn-create-user">+ Skapa konto</a>
+    <button type="button" class="btn-create-user" onclick="oppnaSkapaModal()">+ Skapa konto</button>
 </div>
+
+{% if messages %}
+<div style="margin-bottom: 16px;">
+    {% for message in messages %}
+    <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; padding: 10px 14px; border-radius: 8px; font-size: 14px;">{{ message }}</div>
+    {% endfor %}
+</div>
+{% endif %}
 
 <div class="users-card">
     <div class="search-bar-wrapper">
@@ -211,11 +355,12 @@
             </tr>
         </thead>
         <tbody>
-            {% for u in users %}
+            {% for row in rader %}
+            {% with u=row.u %}
             <tr>
                 <td class="cell-name">{{ u.get_full_name|default:u.personnummer }}</td>
                 <td class="cell-muted">{{ u.email|default:"—" }}</td>
-                <td class="cell-role">{{ u.yrkesroll|default:"—" }}</td>
+                <td class="cell-role">{{ u.get_yrkesroll_display|default:"—" }}</td>
                 <td>
                     {% if u.ar_organisationsadmin or u.is_superuser %}
                         <span class="badge-admin">Organisationsadmin</span>
@@ -233,7 +378,7 @@
                 </td>
                 <td>
                     <div class="actions-cell">
-                        <a href="{% url 'edit_user' u.id %}" class="btn-edit">Redigera</a>
+                        <button type="button" class="btn-edit" onclick="oppnaRedigeraModal({{ u.id }})">Redigera</button>
                         <form method="post" action="{% url 'toggle_user_active' u.id %}" style="margin: 0;">
                             {% csrf_token %}
                             <button type="submit" class="btn-toggle-status">
@@ -243,14 +388,183 @@
                     </div>
                 </td>
             </tr>
-            {% empty %}
+            {% endwith %}
+            {% endfor %}
+            {% if not rader %}
             <tr>
                 <td colspan="7" class="cell-muted" style="text-align: center; padding: 32px;">
                     Inga användare hittades.
                 </td>
             </tr>
-            {% endfor %}
+            {% endif %}
         </tbody>
     </table>
 </div>
+
+<!-- Modal: skapa konto -->
+<div class="modal-overlay{% if oppna_modal %} open{% endif %}" id="skapaModal">
+    <div class="modal-card">
+        <form method="post" action="{% url 'create_user' %}">
+            {% csrf_token %}
+            <div class="modal-head">
+                <h2>Skapa konto</h2>
+                <button type="button" class="modal-close" onclick="stangSkapaModal()" aria-label="Stäng">&times;</button>
+            </div>
+            <div class="modal-body">
+                {% if skapa_form.non_field_errors %}
+                <div class="form-error">{{ skapa_form.non_field_errors }}</div>
+                {% endif %}
+
+                <div class="form-field">
+                    <label for="{{ skapa_form.personnummer.id_for_label }}">Personnummer</label>
+                    {{ skapa_form.personnummer }}
+                    <div class="form-help">ÅÅÅÅMMDD-XXXX</div>
+                    {% for e in skapa_form.personnummer.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+
+                <div class="form-field">
+                    <label for="{{ skapa_form.first_name.id_for_label }}">Förnamn</label>
+                    {{ skapa_form.first_name }}
+                    {% for e in skapa_form.first_name.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+
+                <div class="form-field">
+                    <label for="{{ skapa_form.last_name.id_for_label }}">Efternamn</label>
+                    {{ skapa_form.last_name }}
+                    {% for e in skapa_form.last_name.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+
+                <div class="form-field">
+                    <label for="{{ skapa_form.email.id_for_label }}">E-post</label>
+                    {{ skapa_form.email }}
+                    {% for e in skapa_form.email.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+
+                <div class="form-field">
+                    <label for="{{ skapa_form.yrkesroll.id_for_label }}">Yrkesroll</label>
+                    {{ skapa_form.yrkesroll }}
+                    {% for e in skapa_form.yrkesroll.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+
+                {% if skapa_form.grupper.field.queryset.exists %}
+                <div class="form-field">
+                    <label>Grupper</label>
+                    {{ skapa_form.grupper }}
+                    {% for e in skapa_form.grupper.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="form-field">
+                    <div class="checkbox-row">
+                        {{ skapa_form.ar_organisationsadmin }}
+                        <label for="{{ skapa_form.ar_organisationsadmin.id_for_label }}" style="margin:0;">Organisationsadmin</label>
+                    </div>
+                    {% for e in skapa_form.ar_organisationsadmin.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+
+                <div class="form-field">
+                    <label for="{{ skapa_form.losenord.id_for_label }}">Lösenord</label>
+                    {{ skapa_form.losenord }}
+                    <div class="form-help">Minst 8 tecken.</div>
+                    {% for e in skapa_form.losenord.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn-cancel" onclick="stangSkapaModal()">Avbryt</button>
+                <button type="submit" class="btn-submit">Skapa konto</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: redigera konto (en per rad) -->
+{% for row in rader %}
+{% with u=row.u f=row.form %}
+<div class="modal-overlay{% if oppna_redigera_id == u.id %} open{% endif %}" id="redigeraModal{{ u.id }}">
+    <div class="modal-card">
+        <form method="post" action="{% url 'edit_user' u.id %}">
+            {% csrf_token %}
+            <div class="modal-head">
+                <h2>Redigera konto</h2>
+                <button type="button" class="modal-close" onclick="stangModal('redigeraModal{{ u.id }}')" aria-label="Stäng">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-help" style="margin-bottom:16px;">
+                    Personnummer: {{ u.personnummer }} (går inte att ändra här)
+                </div>
+                {% if f.non_field_errors %}<div class="form-error">{{ f.non_field_errors }}</div>{% endif %}
+
+                <div class="form-field">
+                    <label for="{{ f.first_name.id_for_label }}">Förnamn</label>
+                    {{ f.first_name }}
+                    {% for e in f.first_name.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                <div class="form-field">
+                    <label for="{{ f.last_name.id_for_label }}">Efternamn</label>
+                    {{ f.last_name }}
+                    {% for e in f.last_name.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                <div class="form-field">
+                    <label for="{{ f.email.id_for_label }}">E-post</label>
+                    {{ f.email }}
+                    {% for e in f.email.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                <div class="form-field">
+                    <label for="{{ f.yrkesroll.id_for_label }}">Yrkesroll</label>
+                    {{ f.yrkesroll }}
+                    {% for e in f.yrkesroll.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                {% if f.grupper.field.queryset.exists %}
+                <div class="form-field">
+                    <label>Grupper</label>
+                    {{ f.grupper }}
+                    {% for e in f.grupper.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+                {% endif %}
+                <div class="form-field">
+                    <div class="checkbox-row">
+                        {{ f.ar_organisationsadmin }}
+                        <label for="{{ f.ar_organisationsadmin.id_for_label }}" style="margin:0;">Organisationsadmin</label>
+                    </div>
+                    {% for e in f.ar_organisationsadmin.errors %}<div class="form-error">{{ e }}</div>{% endfor %}
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn-cancel" onclick="stangModal('redigeraModal{{ u.id }}')">Avbryt</button>
+                <button type="submit" class="btn-submit">Spara ändringar</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endwith %}
+{% endfor %}
+
+<script>
+    function oppnaSkapaModal() {
+        document.getElementById('skapaModal').classList.add('open');
+    }
+    function stangSkapaModal() {
+        stangModal('skapaModal');
+    }
+    function oppnaRedigeraModal(id) {
+        document.getElementById('redigeraModal' + id).classList.add('open');
+    }
+    function stangModal(id) {
+        document.getElementById(id).classList.remove('open');
+    }
+    // Stäng när man klickar utanför kortet, för alla modaler
+    document.querySelectorAll('.modal-overlay').forEach(function (overlay) {
+        overlay.addEventListener('click', function (e) {
+            if (e.target === this) this.classList.remove('open');
+        });
+    });
+    // Stäng med Escape
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            document.querySelectorAll('.modal-overlay.open').forEach(function (m) {
+                m.classList.remove('open');
+            });
+        }
+    });
+</script>
 {% endblock %}

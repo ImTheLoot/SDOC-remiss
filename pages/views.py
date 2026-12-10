@@ -14,7 +14,9 @@ from referrals.services import oppna, skicka_patientremiss
 from datetime import timedelta
 from django.utils import timezone
 
-from .forms import PatientremissForm
+from .forms import PatientremissForm, SkapaAnvandareForm, RedigeraAnvandareForm
+from audit.logg import logga
+from audit.models import Aktivitet
 
 #kontrollera roll, utifrån fälten på vår User i databasen (accounts.User)
 def is_admin(user):
@@ -66,12 +68,16 @@ def waiting_list(request):
     return render(request, 'waiting_list.html')
 
 #adminsidor (organisationsadmin och superuser)
-@login_required
-@user_passes_test(is_admin, login_url='redirect_user')
-def users(request):
-    query = request.GET.get('q', '').strip()
-    user_list = User.objects.filter(patient__isnull=True).order_by('first_name', 'last_name')
+def _users_sida(request, *, query='', skapa_form=None, oppna_modal=False,
+                redigera_form=None, redigera_id=None):
+    """Bygger användarlistan med en redigera-modal (formulär) per rad.
 
+    redigera_form/redigera_id gör att en viss rads modal öppnas med felen synliga
+    när en redigering misslyckats; övriga rader får ett färskt formulär.
+    """
+    organisation = request.user.organisation
+
+    user_list = User.objects.filter(patient__isnull=True).order_by('first_name', 'last_name')
     if query:
         user_list = user_list.filter(
             Q(first_name__icontains=query)
@@ -80,12 +86,29 @@ def users(request):
             | Q(yrkesroll__icontains=query)
         )
 
+    rader = []
+    for u in user_list:
+        if redigera_id == u.id and redigera_form is not None:
+            form = redigera_form
+        else:
+            form = RedigeraAnvandareForm(instance=u, organisation=organisation)
+        rader.append({'u': u, 'form': form})
+
     return render(request, 'users.html', {
-        'users': user_list,
+        'rader': rader,
         'query': query,
+        'skapa_form': skapa_form or SkapaAnvandareForm(organisation=organisation),
+        'oppna_modal': oppna_modal,
+        'oppna_redigera_id': redigera_id,
     })
 
+
 @login_required
+@user_passes_test(is_admin, login_url='redirect_user')
+def users(request):
+    query = request.GET.get('q', '').strip()
+    return _users_sida(request, query=query)
+
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')
 def toggle_user_active(request, user_id):
@@ -99,13 +122,52 @@ def toggle_user_active(request, user_id):
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')
 def create_user(request):
-    return render(request, 'create_user.html')
+    organisation = request.user.organisation
+
+    if request.method == 'POST':
+        form = SkapaAnvandareForm(request.POST, organisation=organisation)
+        if form.is_valid():
+            ny = form.save()
+            logga(
+                Aktivitet.Handelse.ANDRAD_AV_ADMIN,
+                anvandare=request.user,
+                beskrivning=f"Skapade kontot {ny.get_full_name() or ny.personnummer}",
+                organisation=organisation,
+                entitet=ny,
+            )
+            messages.success(request, f"Kontot för {ny.get_full_name() or ny.personnummer} skapades.")
+            return redirect('users')
+    else:
+        form = SkapaAnvandareForm(organisation=organisation)
+
+    # Vid fel: visa användarlistan igen med formuläret öppet och felen synliga
+    return _users_sida(request, skapa_form=form, oppna_modal=True)
 
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')
 def edit_user(request, user_id):
-    target_user = get_object_or_404(User, id=user_id)
-    return render(request, 'edit_user.html', {'target_user': target_user})
+    target_user = get_object_or_404(User, id=user_id, patient__isnull=True)
+
+    if request.method != 'POST':
+        return redirect('users')
+
+    form = RedigeraAnvandareForm(
+        request.POST, instance=target_user, organisation=request.user.organisation
+    )
+    if form.is_valid():
+        andrad = form.save()
+        logga(
+            Aktivitet.Handelse.ANDRAD_AV_ADMIN,
+            anvandare=request.user,
+            beskrivning=f"Redigerade kontot {andrad.get_full_name() or andrad.personnummer}",
+            organisation=request.user.organisation,
+            entitet=andrad,
+        )
+        messages.success(request, f"Kontot för {andrad.get_full_name() or andrad.personnummer} uppdaterades.")
+        return redirect('users')
+
+    # Vid fel: visa listan med just denna rads modal öppen och felen synliga
+    return _users_sida(request, redigera_form=form, redigera_id=target_user.id)
 
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')
