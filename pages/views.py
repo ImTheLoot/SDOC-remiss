@@ -11,6 +11,9 @@ from referrals.queries import patientens_remisser
 from referrals.models import Remiss
 from referrals.services import oppna, skicka_patientremiss
 
+from datetime import timedelta
+from django.utils import timezone
+
 from .forms import PatientremissForm
 
 #kontrollera roll, utifrån fälten på vår User i databasen (accounts.User)
@@ -117,7 +120,108 @@ def referral_templates(request):
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')
 def activity(request):
-    return render(request, 'activity.html')
+    Aktivitet = User._meta.get_field('aktiviteter').related_model
+    Grupp = Aktivitet._meta.get_field('grupp').related_model
+
+    base_qs = Aktivitet.objects.select_related('anvandare', 'grupp', 'remiss').order_by('-tidpunkt')
+    if getattr(request.user, 'organisation_id', None) and not request.user.is_superuser:
+        base_qs = base_qs.filter(organisation_id=request.user.organisation_id)
+
+    # Hämta de senaste 1000 händelserna som bas för filtrering
+    recent_ids = list(base_qs.values_list('id', flat=True)[:1000])
+    qs = base_qs.filter(id__in=recent_ids).order_by('-tidpunkt')
+    total_count = len(recent_ids)
+
+    query = request.GET.get('q', '').strip()
+    selected_user = request.GET.get('user', '').strip()
+    selected_event = request.GET.get('event', '').strip()
+    selected_entity_type = request.GET.get('entity_type', '').strip()
+    selected_group = request.GET.get('group', '').strip()
+    selected_period = request.GET.get('period', '').strip()
+
+    if query:
+        qs = qs.filter(
+            Q(handelse__icontains=query)
+            | Q(entitetstyp__icontains=query)
+            | Q(entitet_id__icontains=query)
+            | Q(beskrivning__icontains=query)
+            | Q(anvandare__first_name__icontains=query)
+            | Q(anvandare__last_name__icontains=query)
+            | Q(anvandare__email__icontains=query)
+            | Q(anvandare__personnummer__icontains=query)
+        )
+
+    if selected_user.isdigit():
+        qs = qs.filter(anvandare_id=int(selected_user))
+
+    if selected_event:
+        qs = qs.filter(handelse=selected_event)
+
+    if selected_entity_type:
+        qs = qs.filter(entitetstyp=selected_entity_type)
+
+    if selected_group.isdigit():
+        qs = qs.filter(grupp_id=int(selected_group))
+
+    if selected_period == '24h':
+        qs = qs.filter(tidpunkt__gte=timezone.now() - timedelta(hours=24))
+    elif selected_period == '7d':
+        qs = qs.filter(tidpunkt__gte=timezone.now() - timedelta(days=7))
+    elif selected_period == '30d':
+        qs = qs.filter(tidpunkt__gte=timezone.now() - timedelta(days=30))
+
+    # Alternativ till rullgardinsmenyerna
+    filter_users = User.objects.filter(
+        id__in=base_qs.values_list('anvandare_id', flat=True)
+    ).order_by('first_name', 'last_name')
+
+    handelse_field = Aktivitet._meta.get_field('handelse')
+    if handelse_field.choices:
+        filter_events = list(handelse_field.choices)
+    else:
+        raw_events = (
+            base_qs.exclude(handelse='')
+            .values_list('handelse', flat=True)
+            .distinct()
+            .order_by('handelse')
+        )
+        filter_events = [(ev, ev) for ev in raw_events]
+
+    filter_entity_types = (
+        base_qs.exclude(entitetstyp='')
+        .values_list('entitetstyp', flat=True)
+        .distinct()
+        .order_by('entitetstyp')
+    )
+
+    filter_groups = Grupp.objects.filter(
+        id__in=base_qs.values_list('grupp_id', flat=True)
+    )
+
+    has_filters = any([
+        query,
+        selected_user,
+        selected_event,
+        selected_entity_type,
+        selected_group,
+        selected_period,
+    ])
+
+    return render(request, 'activity.html', {
+        'activities': qs,
+        'total_count': total_count,
+        'query': query,
+        'selected_user': selected_user,
+        'selected_event': selected_event,
+        'selected_entity_type': selected_entity_type,
+        'selected_group': selected_group,
+        'selected_period': selected_period,
+        'filter_users': filter_users,
+        'filter_events': filter_events,
+        'filter_entity_types': filter_entity_types,
+        'filter_groups': filter_groups,
+        'has_filters': has_filters,
+    })
 
 #vanlig användare sida
 @login_required
