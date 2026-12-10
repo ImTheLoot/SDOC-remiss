@@ -1,6 +1,256 @@
 {% extends 'base.html' %}
 
 {% block content %}
-    <h1>Användare</h1>
-    <p>Här kan du se dina användare.</p>
+<style>
+    .users-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 24px;
+        margin-bottom: 20px;
+    }
+    .overview-title {
+        font-size: 12px;
+        font-weight: 500;
+        color: #64748b;
+        margin: 0 0 4px 0;
+    }
+    .welcome-message {
+        font-size: 24px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0 0 6px 0;
+    }
+    .users-subtitle {
+        font-size: 13px;
+        color: #475569;
+        margin: 0;
+    }
+    .btn-create-user {
+        background-color: #2563eb;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 10px 18px;
+        border-radius: 8px;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+        transition: background-color 0.15s ease;
+    }
+    .btn-create-user:hover {
+        background-color: #1d4ed8;
+    }
+
+    .users-card {
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        overflow-x: auto;
+    }
+
+    .search-bar-wrapper {
+        padding: 16px 20px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .search-input-box {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 9px 14px;
+        background-color: #ffffff;
+    }
+    .search-input-box:focus-within {
+        border-color: #2563eb;
+    }
+    .search-input-box input {
+        border: none;
+        outline: none;
+        width: 100%;
+        font-size: 14px;
+        color: #1e293b;
+    }
+    .search-input-box input::placeholder {
+        color: #94a3b8;
+    }
+
+    .users-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+    }
+    .users-table th {
+        font-size: 13px;
+    font-weight: 500;
+    color: #64748b;
+    padding: 14px 20px;
+    border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap;
+    }
+    .users-table th:last-child {
+        text-align: right;
+    }
+    .users-table td {
+        padding: 16px 20px;
+        font-size: 14px;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+    }
+    .users-table tr:last-child td {
+        border-bottom: none;
+    }
+    .users-table tr:hover {
+        background-color: #f8fafc;
+    }
+
+    .cell-name {
+        font-weight: 600;
+        color: #1e293b;
+    }
+    .cell-muted {
+        color: #64748b;
+    }
+    .cell-role {
+        color: #1e293b;
+    }
+
+    .badge-admin {
+        display: inline-block;
+        background-color: #e2e8f0;
+        color: #1e293b;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 12px;
+        border-radius: 999px;
+    }
+    .badge-status {
+        display: inline-block;
+        background-color: #ffffff;
+        border: 1px solid #cbd5e1;
+        color: #1e293b;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 12px;
+        border-radius: 999px;
+    }
+    .badge-status.inactive {
+        color: #94a3b8;
+        background-color: #f8fafc;
+    }
+
+    .actions-cell {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 16px;
+    }
+    .btn-edit {
+        background-color: #ffffff;
+        border: 1px solid #cbd5e1;
+        color: #1e293b;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 6px 14px;
+        border-radius: 6px;
+        text-decoration: none;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .btn-edit:hover {
+        background-color: #f8fafc;
+    }
+    .btn-toggle-status {
+        background: none;
+        border: none;
+        color: #1e293b;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        padding: 0;
+        font-family: inherit;
+    }
+    .btn-toggle-status:hover {
+        text-decoration: underline;
+    }
+</style>
+
+<div class="users-header">
+    <div>
+        <p class="overview-title">Administration</p>
+        <h1 class="welcome-message">Användare</h1>
+        <p class="users-subtitle">Hantera användare, yrkesroller, behörigheter och gruppmedlemskap inom din organisation.</p>
+    </div>
+    <a href="{% url 'create_user' %}" class="btn-create-user">+ Skapa konto</a>
+</div>
+
+<div class="users-card">
+    <div class="search-bar-wrapper">
+        <form method="get" class="search-input-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="text" name="q" value="{{ query }}" placeholder="Sök på namn eller e-post">
+        </form>
+    </div>
+
+    <table class="users-table">
+        <thead>
+            <tr>
+                <th>Namn</th>
+                <th>E-post</th>
+                <th>Yrkesroll</th>
+                <th>Behörigheter</th>
+                <th>Grupper</th>
+                <th>Status</th>
+                <th>Åtgärder</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for u in users %}
+            <tr>
+                <td class="cell-name">{{ u.get_full_name|default:u.personnummer }}</td>
+                <td class="cell-muted">{{ u.email|default:"—" }}</td>
+                <td class="cell-role">{{ u.yrkesroll|default:"—" }}</td>
+                <td>
+                    {% if u.ar_organisationsadmin or u.is_superuser %}
+                        <span class="badge-admin">Organisationsadmin</span>
+                    {% else %}
+                        <span class="cell-muted">Användare</span>
+                    {% endif %}
+                </td>
+                <td class="cell-muted">{{ u.grupper.count }} grupp(er)</td>
+                <td>
+                    {% if u.is_active %}
+                        <span class="badge-status">Aktiv</span>
+                    {% else %}
+                        <span class="badge-status inactive">Inaktiv</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <div class="actions-cell">
+                        <a href="{% url 'edit_user' u.id %}" class="btn-edit">Redigera</a>
+                        <form method="post" action="{% url 'toggle_user_active' u.id %}" style="margin: 0;">
+                            {% csrf_token %}
+                            <button type="submit" class="btn-toggle-status">
+                                {% if u.is_active %}Inaktivera{% else %}Aktivera{% endif %}
+                            </button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="7" class="cell-muted" style="text-align: center; padding: 32px;">
+                    Inga användare hittades.
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
 {% endblock %}

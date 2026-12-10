@@ -2,6 +2,11 @@ from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required, user_passes_test
 
+from django.contrib.auth import get_user_model
+from django.db.models import Q
+
+User = get_user_model()
+
 from referrals.queries import patientens_remisser
 from referrals.models import Remiss
 from referrals.services import oppna, skicka_patientremiss
@@ -61,7 +66,43 @@ def waiting_list(request):
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')
 def users(request):
-    return render(request, 'users.html')
+    query = request.GET.get('q', '').strip()
+    user_list = User.objects.filter(patient__isnull=True).order_by('first_name', 'last_name')
+
+    if query:
+        user_list = user_list.filter(
+            Q(first_name__icontains=query)
+            | Q(last_name__icontains=query)
+            | Q(email__icontains=query)
+            | Q(yrkesroll__icontains=query)
+        )
+
+    return render(request, 'users.html', {
+        'users': user_list,
+        'query': query,
+    })
+
+@login_required
+@login_required
+@user_passes_test(is_admin, login_url='redirect_user')
+def toggle_user_active(request, user_id):
+    if request.method == 'POST':
+        target_user = get_object_or_404(User, id=user_id)
+        if target_user != request.user:
+            target_user.is_active = not target_user.is_active
+            target_user.save()
+    return redirect('users')
+
+@login_required
+@user_passes_test(is_admin, login_url='redirect_user')
+def create_user(request):
+    return render(request, 'create_user.html')
+
+@login_required
+@user_passes_test(is_admin, login_url='redirect_user')
+def edit_user(request, user_id):
+    target_user = get_object_or_404(User, id=user_id)
+    return render(request, 'edit_user.html', {'target_user': target_user})
 
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')

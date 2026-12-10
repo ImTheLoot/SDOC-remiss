@@ -15,4 +15,8 @@ urlpatterns = [
     path('patient/ny_remiss/', views.patient_create_referral, name='patient_create_referral'),
     path('patient/remisser/', views.patient_referrals, name='patient_referrals'),
     path('patient/remisser/<int:remiss_id>/', views.patient_referral_detail, name='patient_referral_detail'),
+    path("users/", views.users, name="users"),
+path("users/create/", views.create_user, name="create_user"),
+path("users/<int:user_id>/edit/", views.edit_user, name="edit_user"),
+path("users/<int:user_id>/toggle/", views.toggle_user_active, name="toggle_user_active"),
 ]

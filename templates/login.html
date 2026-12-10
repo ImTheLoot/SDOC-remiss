@@ -76,10 +76,13 @@
     <div class="login-container">
         <h1>Logga in</h1>
         <p class="subtitle">Logga in med ditt personnummer och lösenord.</p>
-        <form method="post" action="{% url 'login' %}">
+<form method="post" action="{% url 'login' %}">
             {% csrf_token %}
+            {% if form.non_field_errors %}
+                <div class="error-message">{{ form.non_field_errors }}</div>
+            {% endif %}
             <div class="input-group">
-                <input type="text" name="username" placeholder="ÅÅÅÅMMDDXXXX" required>
+                <input type="text" name="username" placeholder="ÅÅÅÅMMDD-XXXX" required>
                 {% if form.username.errors %}
                     <div class="error-message">{{ form.username.errors }}</div>
                 {% endif %}
@@ -97,7 +100,10 @@
     <script>
         const pnrInput = document.querySelector('input[name="username"]');
         pnrInput.addEventListener('input', () => {
-                pnrInput.value = pnrInput.value.replace(/\D/g, '').slice(0, 12);
+            const digits = pnrInput.value.replace(/\D/g, '').slice(0, 12);
+            pnrInput.value = digits.length > 8
+                ? digits.slice(0, 8) + '-' + digits.slice(8)
+                : digits;
         });
     </script>
 </body>
