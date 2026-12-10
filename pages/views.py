@@ -11,6 +11,11 @@ from referrals.queries import patientens_remisser
 from referrals.models import Remiss
 from referrals.services import oppna, skicka_patientremiss
 
+from datetime import date, timedelta
+from django.core.exceptions import ValidationError
+from referrals.models import Patient, Remiss
+from referrals.services import EjBehorig, OgiltigStatus, skicka_remiss, spara_utkast
+
 from datetime import timedelta
 from django.utils import timezone
 
@@ -48,9 +53,128 @@ def overview(request):
 
 #personalsidor (läkare, sjuksköterskor m.fl.)
 @login_required
-@user_passes_test(is_personal, login_url='redirect_user')
 def create_referral(request):
-    return render(request, 'create_referral.html')
+    Grupp = Remiss._meta.get_field('mottagare_grupp').related_model
+    Organisation = Grupp._meta.get_field('organisation').related_model
+    Mall = Remiss._meta.get_field('mall').related_model
+
+    organisationer = Organisation.objects.all()
+    grupper = Grupp.objects.select_related('organisation').all()
+    egna_grupper = request.user.grupper.select_related('organisation').all()
+    mallar = Mall.objects.all()
+    remisstyper = Remiss._meta.get_field('remisstyp').choices
+    prioriteter = Remiss._meta.get_field('prioritet').choices
+
+    context = {
+        'organisationer': organisationer,
+        'grupper': grupper,
+        'egna_grupper': egna_grupper,
+        'mallar': mallar,
+        'remisstyper': remisstyper,
+        'prioriteter': prioriteter,
+        'form_data': request.POST if request.method == 'POST' else {},
+    }
+
+    if request.method == 'POST':
+        action = request.POST.get('action', 'send')
+        fornamn = request.POST.get('fornamn', '').strip()
+        efternamn = request.POST.get('efternamn', '').strip()
+        personnummer = request.POST.get('personnummer', '').strip()
+        telefon = request.POST.get('telefon', '').strip()
+        epost = request.POST.get('epost', '').strip()
+        adress = request.POST.get('adress', '').strip()
+
+        avsandare_grupp_id = request.POST.get('avsandare_grupp', '').strip()
+        mottagare_grupp_id = request.POST.get('mottagare_grupp', '').strip()
+        remisstyp = request.POST.get('remisstyp', '').strip()
+        prioritet = request.POST.get('prioritet', '').strip()
+        mall_id = request.POST.get('mall', '').strip()
+        anledning = request.POST.get('anledning', '').strip()
+        symtombeskrivning = request.POST.get('symtombeskrivning', '').strip()
+
+        if not fornamn or not efternamn or not personnummer:
+            context['error'] = 'Förnamn, efternamn och personnummer måste fyllas i.'
+            return render(request, 'create_referral.html', context)
+
+        # Hämta födelsedatum automatiskt från ÅÅÅÅMMDD-XXXX
+        digits = ''.join(ch for ch in personnummer if ch.isdigit())
+        fodelsedatum = None
+        if len(digits) >= 8:
+            try:
+                fodelsedatum = date(int(digits[:4]), int(digits[4:6]), int(digits[6:8]))
+            except ValueError:
+                fodelsedatum = None
+
+        konto = User.objects.filter(personnummer=personnummer).first()
+        patient_defaults = {
+            'fornamn': fornamn,
+            'efternamn': efternamn,
+            'telefon': telefon,
+            'epost': epost,
+            'adress': adress,
+        }
+        if fodelsedatum:
+            patient_defaults['fodelsedatum'] = fodelsedatum
+        if konto:
+            patient_defaults['konto'] = konto
+
+        patient, _ = Patient.objects.update_or_create(
+            personnummer=personnummer,
+            defaults=patient_defaults,
+        )
+
+        avsandare_grupp = (
+            Grupp.objects.filter(id=int(avsandare_grupp_id)).first()
+            if avsandare_grupp_id.isdigit()
+            else egna_grupper.first()
+        )
+        mottagare_grupp = (
+            Grupp.objects.filter(id=int(mottagare_grupp_id)).first()
+            if mottagare_grupp_id.isdigit()
+            else None
+        )
+        mall = (
+            Mall.objects.filter(id=int(mall_id)).first()
+            if mall_id.isdigit()
+            else None
+        )
+
+        falt = {
+            'avsandare_grupp': avsandare_grupp,
+            'remisstyp': remisstyp,
+            'anledning': anledning,
+            'symtombeskrivning': symtombeskrivning,
+            'mall': mall,
+        }
+
+        try:
+            if action == 'draft':
+                remiss = spara_utkast(
+                    request.user,
+                    patient,
+                    mottagare_grupp=mottagare_grupp,
+                    **falt,
+                )
+            else:
+                if not mottagare_grupp:
+                    context['error'] = 'Välj en mottagargrupp innan du skickar remissen.'
+                    return render(request, 'create_referral.html', context)
+                remiss = skicka_remiss(
+                    request.user,
+                    patient,
+                    mottagare_grupp,
+                    **falt,
+                )
+
+            if prioritet:
+                remiss.prioritet = prioritet
+                remiss.save(update_fields=['prioritet'])
+
+            return redirect('my_referrals')
+        except (EjBehorig, OgiltigStatus, ValueError, ValidationError) as e:
+            context['error'] = str(e)
+
+    return render(request, 'create_referral.html', context)
 
 @login_required
 @user_passes_test(is_personal, login_url='redirect_user')

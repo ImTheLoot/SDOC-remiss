@@ -2,75 +2,335 @@
 
 {% block content %}
 <style>
-    .referral-title {
-        font-size: 12px;
-        font-weight: 500;
-        color: #333;
-        margin-bottom: 2px;
+    .referral-page {
+        padding-bottom: 88px;
     }
-    .createreferral-message {
+    .referral-header {
+        margin-bottom: 20px;
+    }
+    .overview-title {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #64748b;
+        margin: 0 0 4px 0;
+    }
+    .welcome-message {
         font-size: 24px;
         font-weight: 700;
-        color: #000000;
-        margin-bottom: 0px;
-        margin-top: 0;
+        color: #0f172a;
+        margin: 0 0 6px 0;
     }
-    .information-section {
-        font-size: 12px;
-        font-weight: 500;
-        color: #333;
-        margin-bottom: 40px;
+    .referral-subtitle {
+        font-size: 13px;
+        color: #64748b;
+        margin: 0;
     }
 
-    .card {
+    .form-card {
         background-color: #ffffff;
-        border: 1px solid #dcdcdc;
-        border-radius: 8px;
-        padding: 16px;
-        text-align: left;
-        display: flex;
-        flex-direction: column;
-        justify-content: flex-start;
-        align-items: flex-start;
-        transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
-        font-size: 12px;
-        font-weight: 500;
-        color: #000000;
-        text-decoration: none;
-        margin-top: 10px;
-        min-height: 250px;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        padding: 24px;
+        margin-bottom: 20px;
     }
-    .card-label {
-        font-size: 12px;
-        font-weight: 500;
-        color: #000000;
-        text-decoration: none;
-        margin-top: 10px;
-        line-height: 1.2;
-    }
-    
-    .card-link:hover {
-        text-decoration: underline;
+    .card-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0 0 20px 0;
     }
 
-
+    .form-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px 20px;
+    }
     @media (max-width: 768px) {
-        .cards-grid {
+        .form-grid {
             grid-template-columns: 1fr;
         }
     }
+    .col-span-2 {
+        grid-column: 1 / -1;
+    }
+
+    .field-group label {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        color: #1e293b;
+        margin-bottom: 6px;
+    }
+    .field-input,
+    .field-select,
+    .field-textarea {
+        width: 100%;
+        padding: 10px 14px;
+        font-size: 14px;
+        color: #0f172a;
+        background-color: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        outline: none;
+        font-family: inherit;
+        box-sizing: border-box;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .field-input::placeholder,
+    .field-textarea::placeholder {
+        color: #94a3b8;
+    }
+    .field-input:focus,
+    .field-select:focus,
+    .field-textarea:focus {
+        background-color: #ffffff;
+        border-color: #2563eb;
+    }
+    .field-helper {
+        font-size: 12px;
+        color: #64748b;
+        margin: 6px 0 0 0;
+    }
+
+    .alert-error {
+        background-color: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #b91c1c;
+        border-radius: 8px;
+        padding: 12px 16px;
+        font-size: 13px;
+        margin-bottom: 16px;
+    }
+
+    .sticky-footer {
+        position: sticky;
+        bottom: 0;
+        background-color: #ffffff;
+        border-top: 1px solid #e2e8f0;
+        padding: 14px 24px;
+        margin: 24px -24px -24px -24px;
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 12px;
+        z-index: 10;
+    }
+    .btn-draft {
+        background-color: #ffffff;
+        border: 1px solid #cbd5e1;
+        color: #1e293b;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 9px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-family: inherit;
+        transition: background-color 0.15s ease;
+    }
+    .btn-draft:hover {
+        background-color: #f8fafc;
+    }
+    .btn-send {
+        background-color: #2563eb;
+        border: 1px solid #2563eb;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 9px 18px;
+        border-radius: 8px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-family: inherit;
+        transition: background-color 0.15s ease;
+    }
+    .btn-send:hover {
+        background-color: #1d4ed8;
+    }
 </style>
 
-    <p class="referral-title">NY REMISS</p>
- 
-    <h1 class="createreferral-message">Skapa remiss</h1>
-  
-    <div class="information-section">
-        <p>Fyll i patient, mottagare och remissinnehåll. Du kan spara som utkast eller skicka direkt.</p>
+<div class="referral-page">
+    <div class="referral-header">
+        <p class="overview-title">Ny remiss</p>
+        <h1 class="welcome-message">Skapa remiss</h1>
+        <p class="referral-subtitle">Fyll i patient, mottagare och remissinnehåll. Du kan spara som utkast eller skicka direkt.</p>
     </div>
 
-    <div class="card">
-        <p class="card-label">Mina remisser per status</p>
-    </div>
+    {% if error %}
+        <div class="alert-error">{{ error }}</div>
+    {% endif %}
 
+    <form method="post">
+        {% csrf_token %}
+
+        <div class="form-card">
+            <h2 class="card-title">Patient</h2>
+
+            <div class="form-grid">
+                <div class="field-group">
+                    <label for="id_fornamn">Förnamn</label>
+                    <input type="text" id="id_fornamn" name="fornamn" class="field-input" value="{{ form_data.fornamn|default:'' }}" required>
+                </div>
+
+                <div class="field-group">
+                    <label for="id_efternamn">Efternamn</label>
+                    <input type="text" id="id_efternamn" name="efternamn" class="field-input" value="{{ form_data.efternamn|default:'' }}" required>
+                </div>
+
+                <div class="field-group">
+                    <label for="id_personnummer">Personnummer</label>
+                    <input type="text" id="id_personnummer" name="personnummer" class="field-input" placeholder="ÅÅÅÅMMDD-XXXX" value="{{ form_data.personnummer|default:'' }}" required>
+                    <p class="field-helper">Födelsedatum hämtas automatiskt från personnumret.</p>
+                </div>
+
+                <div class="field-group">
+                    <label for="id_telefon">Telefon</label>
+                    <input type="text" id="id_telefon" name="telefon" class="field-input" value="{{ form_data.telefon|default:'' }}">
+                </div>
+
+                <div class="field-group">
+                    <label for="id_epost">E-post</label>
+                    <input type="email" id="id_epost" name="epost" class="field-input" value="{{ form_data.epost|default:'' }}">
+                </div>
+
+                <div></div>
+
+                <div class="field-group col-span-2">
+                    <label for="id_adress">Adress</label>
+                    <input type="text" id="id_adress" name="adress" class="field-input" value="{{ form_data.adress|default:'' }}">
+                </div>
+            </div>
+        </div>
+
+        <div class="form-card">
+            <h2 class="card-title">Mottagare och routning</h2>
+
+            <div class="form-grid">
+                {% if egna_grupper %}
+                <div class="field-group col-span-2">
+                    <label for="id_avsandare_grupp">Avsändande enhet / grupp</label>
+                    <select id="id_avsandare_grupp" name="avsandare_grupp" class="field-select">
+                        {% for g in egna_grupper %}
+                            <option value="{{ g.id }}" {% if form_data.avsandare_grupp == g.id|stringformat:"s" %}selected{% endif %}>
+                                {{ g.namn|default:g }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+
+                <div class="field-group">
+                    <label for="id_organisation">Mottagande organisation</label>
+                    <select id="id_organisation" name="organisation" class="field-select">
+                        <option value="">Alla organisationer</option>
+                        {% for org in organisationer %}
+                            <option value="{{ org.id }}" {% if form_data.organisation == org.id|stringformat:"s" %}selected{% endif %}>
+                                {{ org.namn|default:org }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="field-group">
+                    <label for="id_mottagare_grupp">Mottagargrupp</label>
+                    <select id="id_mottagare_grupp" name="mottagare_grupp" class="field-select">
+                        <option value="">Välj mottagargrupp</option>
+                        {% for grupp in grupper %}
+                            <option value="{{ grupp.id }}" data-org="{{ grupp.organisation_id }}" {% if form_data.mottagare_grupp == grupp.id|stringformat:"s" %}selected{% endif %}>
+                                {{ grupp.namn|default:grupp }}{% if grupp.organisation %} ({{ grupp.organisation }}){% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="form-card">
+            <h2 class="card-title">Remissinnehåll</h2>
+
+            <div class="form-grid">
+                <div class="field-group">
+                    <label for="id_remisstyp">Remisstyp</label>
+                    <select id="id_remisstyp" name="remisstyp" class="field-select">
+                        {% for val, label in remisstyper %}
+                            <option value="{{ val }}" {% if form_data.remisstyp == val %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="field-group">
+                    <label for="id_prioritet">Prioritet</label>
+                    <select id="id_prioritet" name="prioritet" class="field-select">
+                        <option value="">Normal / ej angiven</option>
+                        {% for val, label in prioriteter %}
+                            <option value="{{ val }}" {% if form_data.prioritet == val %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                {% if mallar %}
+                <div class="field-group col-span-2">
+                    <label for="id_mall">Remissmall (valfritt)</label>
+                    <select id="id_mall" name="mall" class="field-select">
+                        <option value="">Ingen mall</option>
+                        {% for m in mallar %}
+                            <option value="{{ m.id }}" {% if form_data.mall == m.id|stringformat:"s" %}selected{% endif %}>
+                                {{ m.namn|default:m }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+
+                <div class="field-group col-span-2">
+                    <label for="id_anledning">Frågeställning / anledning</label>
+                    <input type="text" id="id_anledning" name="anledning" class="field-input" value="{{ form_data.anledning|default:'' }}">
+                </div>
+
+                <div class="field-group col-span-2">
+                    <label for="id_symtombeskrivning">Anamnes och symtombeskrivning</label>
+                    <textarea id="id_symtombeskrivning" name="symtombeskrivning" rows="5" class="field-textarea">{{ form_data.symtombeskrivning|default:'' }}</textarea>
+                </div>
+            </div>
+        </div>
+
+        <div class="sticky-footer">
+            <button type="submit" name="action" value="draft" class="btn-draft">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                    <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                    <polyline points="7 3 7 8 15 8"></polyline>
+                </svg>
+                Spara utkast
+            </button>
+
+            <button type="submit" name="action" value="send" class="btn-send">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="22" y1="2" x2="11" y2="13"></line>
+                    <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+                Skicka remiss
+            </button>
+        </div>
+    </form>
+</div>
+
+<script>
+    const pnrField = document.getElementById('id_personnummer');
+    if (pnrField) {
+        pnrField.addEventListener('input', () => {
+            const digits = pnrField.value.replace(/\D/g, '').slice(0, 12);
+            pnrField.value = digits.length > 8
+                ? digits.slice(0, 8) + '-' + digits.slice(8)
+                : digits;
+        });
+    }
+</script>
 {% endblock %}
