@@ -145,3 +145,41 @@ class RedigeraAnvandareForm(forms.ModelForm):
         if commit:
             user.grupper.set(self.cleaned_data["grupper"])
         return user
+
+
+class GruppForm(forms.ModelForm):
+    """Admin skapar en ny grupp (remisskorg) i sin egen organisation."""
+
+    class Meta:
+        model = Grupp
+        fields = ["namn", "beskrivning", "medlemmar", "ar_allman", "ar_aktiv"]
+        labels = {
+            "namn": "Namn",
+            "beskrivning": "Beskrivning",
+            "medlemmar": "Medlemmar",
+            "ar_allman": "Allmän grupp (tar emot patienternas egna remisser)",
+            "ar_aktiv": "Aktiv (går att skicka remisser till)",
+        }
+        widgets = {
+            "beskrivning": forms.Textarea(attrs={"rows": 3}),
+            "medlemmar": forms.CheckboxSelectMultiple(),
+        }
+
+    def __init__(self, *args, organisation=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.organisation = organisation
+        self.fields["ar_aktiv"].initial = True
+        # Bara personal i den egna organisationen kan vara medlemmar
+        if organisation is not None:
+            self.fields["medlemmar"].queryset = User.objects.filter(
+                organisation=organisation, patient__isnull=True
+            ).order_by("first_name", "last_name")
+
+    def save(self, commit=True):
+        grupp = super().save(commit=False)
+        if self.organisation is not None:
+            grupp.organisation = self.organisation
+        if commit:
+            grupp.save()
+            self.save_m2m()
+        return grupp

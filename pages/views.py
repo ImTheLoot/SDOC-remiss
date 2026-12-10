@@ -19,7 +19,8 @@ from referrals.services import EjBehorig, OgiltigStatus, skicka_remiss, spara_ut
 from datetime import timedelta
 from django.utils import timezone
 
-from .forms import PatientremissForm, SkapaAnvandareForm, RedigeraAnvandareForm
+from .forms import PatientremissForm, SkapaAnvandareForm, RedigeraAnvandareForm, GruppForm
+from accounts.models import Grupp
 from audit.logg import logga
 from audit.models import Aktivitet
 
@@ -293,10 +294,115 @@ def edit_user(request, user_id):
     # Vid fel: visa listan med just denna rads modal öppen och felen synliga
     return _users_sida(request, redigera_form=form, redigera_id=target_user.id)
 
+def _groups_sida(request, *, skapa_form=None, oppna_modal=False,
+                 redigera_form=None, redigera_id=None):
+    """Bygger grupplistan med en redigera-modal per rad (och skapa-modalen)."""
+    organisation = request.user.organisation
+
+    if organisation is not None:
+        grupp_list = Grupp.objects.filter(organisation=organisation).order_by('namn')
+    else:
+        grupp_list = Grupp.objects.all().order_by('organisation', 'namn')
+
+    rader = []
+    for g in grupp_list:
+        if redigera_id == g.id and redigera_form is not None:
+            form = redigera_form
+        else:
+            form = GruppForm(instance=g, organisation=g.organisation)
+        rader.append({'g': g, 'form': form, 'har_remisser': g.mottagna_remisser.exists()})
+
+    return render(request, 'groups.html', {
+        'rader': rader,
+        'skapa_form': skapa_form or GruppForm(organisation=organisation),
+        'oppna_modal': oppna_modal,
+        'oppna_redigera_id': redigera_id,
+        'kan_skapa': organisation is not None,
+    })
+
+
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')
 def groups(request):
-    return render(request, 'groups.html')
+    organisation = request.user.organisation
+
+    if request.method == 'POST':
+        # Superuser utan organisation kan inte skapa grupper (grupp kräver en org)
+        if organisation is None:
+            messages.error(request, "Ditt konto saknar organisation och kan därför inte skapa grupper.")
+            return redirect('groups')
+        form = GruppForm(request.POST, organisation=organisation)
+        if form.is_valid():
+            ny = form.save()
+            logga(
+                Aktivitet.Handelse.ANDRAD_AV_ADMIN,
+                anvandare=request.user,
+                beskrivning=f"Skapade gruppen {ny.namn}",
+                organisation=organisation,
+                entitet=ny,
+            )
+            messages.success(request, f"Gruppen \"{ny.namn}\" skapades.")
+            return redirect('groups')
+        return _groups_sida(request, skapa_form=form, oppna_modal=True)
+
+    return _groups_sida(request)
+
+
+@login_required
+@user_passes_test(is_admin, login_url='redirect_user')
+def edit_group(request, group_id):
+    organisation = request.user.organisation
+    grupp = get_object_or_404(Grupp, id=group_id, organisation=organisation)
+
+    if request.method != 'POST':
+        return redirect('groups')
+
+    form = GruppForm(request.POST, instance=grupp, organisation=organisation)
+    if form.is_valid():
+        andrad = form.save()
+        logga(
+            Aktivitet.Handelse.ANDRAD_AV_ADMIN,
+            anvandare=request.user,
+            beskrivning=f"Redigerade gruppen {andrad.namn}",
+            organisation=organisation,
+            entitet=andrad,
+        )
+        messages.success(request, f"Gruppen \"{andrad.namn}\" uppdaterades.")
+        return redirect('groups')
+
+    return _groups_sida(request, redigera_form=form, redigera_id=grupp.id)
+
+
+@login_required
+@user_passes_test(is_admin, login_url='redirect_user')
+def delete_group(request, group_id):
+    organisation = request.user.organisation
+    grupp = get_object_or_404(Grupp, id=group_id, organisation=organisation)
+
+    if request.method != 'POST':
+        return redirect('groups')
+
+    # Grupper med remisser får inte raderas (skulle lämna remisser utan mottagare).
+    if grupp.mottagna_remisser.exists():
+        messages.error(
+            request,
+            f"Gruppen \"{grupp.namn}\" har remisser och kan inte tas bort. "
+            "Inaktivera den i stället.",
+        )
+        return redirect('groups')
+
+    namn = grupp.namn
+    # Behåll aktivitetsloggen men lossa den från gruppen (grupp är PROTECT + nullable)
+    Aktivitet.objects.filter(grupp=grupp).update(grupp=None)
+    grupp.delete()
+    logga(
+        Aktivitet.Handelse.ANDRAD_AV_ADMIN,
+        anvandare=request.user,
+        beskrivning=f"Tog bort gruppen {namn}",
+        organisation=organisation,
+    )
+    messages.success(request, f"Gruppen \"{namn}\" togs bort.")
+    return redirect('groups')
 
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')
