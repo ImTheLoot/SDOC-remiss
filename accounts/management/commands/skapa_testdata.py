@@ -6,10 +6,12 @@ Kör:
 Går att köra flera gånger: det som redan finns skapas inte igen.
 Bara påhittade uppgifter, och bara när DEBUG är på (aldrig i produktion).
 
-Alla får lösenordet nedan och loggar in på /login/ med personnummer:
+Alla loggar in på /login/ med personnummer. Lösenordet är LOSENORD nedan,
+utom för IT-admin som har lösenordet "admin":
 
     Roll                 Namn                      Personnummer
     -------------------  ------------------------  -------------
+    IT-admin             IT Admin                  00000000-0000
     Organisationsadmin   Olle Organisationsadmin   19700101-1234
     Läkare               Lisa Läkare               19900101-1234
     Patient              Pelle Patient             19800101-1111
@@ -32,6 +34,16 @@ GRUPPER = [
 ]
 
 ANVANDARE = [
+    {
+        "roll": "IT-admin",
+        "personnummer": "00000000-0000",
+        "losenord": "admin",
+        "first_name": "IT",
+        "last_name": "Admin",
+        "is_staff": True,
+        "is_superuser": True,  # superuser: ser allt, även /admin/
+        "utan_organisation": True,  # IT hör inte till någon vårdorganisation
+    },
     {
         "roll": "Organisationsadmin",
         "personnummer": "19700101-1234",
@@ -61,7 +73,7 @@ ANVANDARE = [
 
 
 class Command(BaseCommand):
-    help = "Skapar testanvändare (organisationsadmin, läkare och patient) för lokal testning."
+    help = "Skapar testanvändare (IT-admin, organisationsadmin, läkare och patient) för lokal testning."
 
     def handle(self, *args, **options):
         if not settings.DEBUG:
@@ -79,21 +91,23 @@ class Command(BaseCommand):
             self._skapa(dict(uppgifter), org, grupper)
 
         self.stdout.write("")
-        self.stdout.write(f"Logga in på /login/ med lösenordet: {LOSENORD}")
+        self.stdout.write(f"Logga in på /login/ med lösenordet: {LOSENORD} (IT-admin: admin)")
 
     def _skapa(self, u, org, grupper):
         roll = u.pop("roll")
         pnr = u.pop("personnummer")
         gruppnamn = u.pop("grupper", [])
         ar_patient = u.pop("patient", False)
+        losenord = u.pop("losenord", LOSENORD)
+        utan_organisation = u.pop("utan_organisation", False)
 
         anvandare = User.objects.filter(personnummer=pnr).first()
         if anvandare:
             self.stdout.write(f"Fanns redan:  {roll:<20} {anvandare}  ({pnr})")
         else:
-            if not ar_patient:
+            if not ar_patient and not utan_organisation:
                 u["organisation"] = org
-            anvandare = User.objects.create_user(pnr, LOSENORD, **u)
+            anvandare = User.objects.create_user(pnr, losenord, **u)
             self.stdout.write(self.style.SUCCESS(f"Skapad:       {roll:<20} {anvandare}  ({pnr})"))
 
         for namn in gruppnamn:
