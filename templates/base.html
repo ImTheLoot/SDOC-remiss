@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <title>Min Hemsida</title>
+    <style>
+        body {
+            margin: 0;
+            font-family: sans-serif;
+            display: flex;
+            min-height: 100vh;
+        }
+        .sidebar {
+            width: 220px;
+            background-color: #1e293b;
+            color: white;
+            padding: 20px;
+        }
+        .sidebar a {
+            display: block;
+            color: #cbd5e1;
+            text-decoration: none;
+            padding: 10px 0;
+            font-size: 16px;
+        }
+        .sidebar a:hover,
+        .sidebar button:hover {
+            color: white;
+        }
+        .main-wrapper {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        .topbar {
+            background-color: #f8f9fa;
+            padding: 10px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #dee2e6;
+        }
+        .topbar-text {
+            font-size: 18px;
+            font-weight: bold;
+        }
+        .user-badge {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .user-icon {
+            width: 30px;
+            height: 30px;
+            background-color: #6c757d;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: white;
+        }
+        .content {
+            flex: 1;
+            padding: 40px;
+        }
+    </style>
+</head>
+<body>
+
+    <nav class="sidebar">
+        <h2>Remisshantering</h2>
+        <a href="{% url 'overview' %}">Översikt</a>
+        <a href="{% url 'create_referral' %}">Skapa remiss</a>
+        <a href="{% url 'my_referrals' %}">Mina remisser</a>
+        <a href="{% url 'inbox' %}">Remisskorg</a>
+        <a href="{% url 'waiting_list' %}">Väntelista</a>
+        <a href="{% url 'users' %}">Användare</a>
+        <a href="{% url 'groups' %}">Grupper</a>
+        <a href="{% url 'referral_templates' %}">Remissmallar</a>
+        <a href="{% url 'activity' %}">Aktivitetslogg</a>
+
+
+
+
+        <form method="post" action="{% url 'logout' %}" style="margin-top: 20px;">
+            {% csrf_token %}
+            <button type="submit" style="background: none; border: none; color: #cbd5e1; font-size: 16px; padding: 10px 0; cursor: pointer; font-family: inherit;">
+                Logga ut
+            </button>
+        </form>
+    </nav>
+
+    <div class="main-wrapper">
+        <header class="topbar">
+            <span class="topbar-text">{% block topbar_text %}SDOC Remissportal{% endblock %}</span>
+
+            <div class="user-badge">
+                <div class="user-icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="12" cy="7" r="4"></circle>
+                    </svg>
+                </div>
+                <span>{{ request.user.get_full_name|default:request.user.username }}</span>
+            </div>
+        </header>
+
+        <main class="content">
+            {% block content %}
+            {% endblock %}
+        </main>
+    </div>
+
+</body>
+</html>
