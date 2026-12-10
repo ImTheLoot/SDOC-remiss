@@ -4,6 +4,7 @@ from django import template
 from django.urls import reverse
 
 from files.services import attachments_for
+from remisstemplates.services import falt
 
 register = template.Library()
 
@@ -12,13 +13,13 @@ MISSING = "–"
 
 def _display(field, answers, remiss, pdf):
     """(text, image_src) för ett fält. image_src är None om fältet inte är en bild."""
-    key = str(field["id"])
+    key = field["namn"]
     if key not in answers or answers[key] in ("", None):
         return MISSING, None
     value = answers[key]
-    if field["kind"] == "checkbox":
+    if field.get("typ") == "kryssruta":
         return ("Ja" if value else "Nej"), None
-    if field["kind"] == "image":
+    if field.get("typ") == "bild":
         # Bara bilagor som hänger på JUST denna remiss - annars kunde ett manipulerat
         # svar bädda in någon annans fil i PDF:en utan behörighetskontroll.
         # save_answers sparar alltid ett rent int-id; allt annat (bool, float, sträng) är korrupt.
@@ -43,15 +44,10 @@ def _display(field, answers, remiss, pdf):
 
 @register.inclusion_tag("remisstemplates/_filled.html")
 def filled(remiss, pdf=False):
-    """{% filled remiss %} - skrivskyddad visning av remiss.mall_data = {"mall": ..., "svar": ...}."""
-    data = remiss.mall_data or {}
-    snapshot = data.get("mall") or {}
-    answers = data.get("svar") or {}
-    sections = []
-    for section in snapshot.get("sections", []):
-        rows = []
-        for f in section.get("fields", []):
-            text, src = _display(f, answers, remiss, pdf)
-            rows.append({"label": f["label"], "text": text, "image_src": src})
-        sections.append({"heading": section["heading"], "rows": rows})
-    return {"name": snapshot.get("name", ""), "sections": sections}
+    """{% filled remiss %} - skrivskyddad visning av remiss.mall + remiss.mall_data."""
+    answers = remiss.mall_data or {}
+    rows = []
+    for f in falt(remiss.mall):
+        text, src = _display(f, answers, remiss, pdf)
+        rows.append({"label": f.get("etikett") or f["namn"], "text": text, "image_src": src})
+    return {"rows": rows}

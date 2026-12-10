@@ -12,7 +12,7 @@
   </style>
 </head>
 <body>
-  <h1>{{ remiss.mall_data.mall.name }}</h1>
+  <h1>{{ remiss.mall.namn|default:"Remiss" }}</h1>
   {% filled remiss pdf=True %}
 </body>
 </html>

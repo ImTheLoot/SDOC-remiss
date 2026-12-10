@@ -1,4 +1,3 @@
-import datetime
 import hashlib
 import os
 import tempfile
@@ -13,7 +12,7 @@ from django.template import Context, Template
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from accounts.models import User, Verksamhet
+from accounts.models import Grupp, Organisation, User
 from audit.models import Aktivitet
 from referrals.models import Patient
 from referrals.services import skicka_remiss
@@ -25,19 +24,20 @@ H = Aktivitet.Handelse
 
 
 class RemissFixture(TestCase):
-    """En remiss från lakare till mottagare. utomstaende får inte se den (kan_se)."""
+    """En remiss från lakare till gruppen retina (mottagare är medlem). utomstaende får inte se den."""
 
     @classmethod
     def setUpTestData(cls):
-        ogon = Verksamhet.objects.create(namn="Ögonkliniken")
-        cls.lakare = User.objects.create_user("199001011234", "x", yrkesroll="lakare", verksamhet=ogon)
-        cls.mottagare = User.objects.create_user("199002021234", "x", yrkesroll="lakare", verksamhet=ogon)
-        cls.utomstaende = User.objects.create_user("199003031234", "x", yrkesroll="lakare", verksamhet=ogon)
-        patient = Patient.objects.create(
-            personnummer="198001011111", fornamn="Pelle", efternamn="Patient",
-            fodelsedatum=datetime.date(1980, 1, 1),
-        )
-        cls.remiss = skicka_remiss(cls.lakare, patient, cls.mottagare, text="Synnedsättning")
+        cls.ogon = Organisation.objects.create(namn="Ögonkliniken")
+        cls.lakare = User.objects.create_user("199001011234", "x", yrkesroll="lakare", organisation=cls.ogon)
+        cls.mottagare = User.objects.create_user("199002021234", "x", yrkesroll="lakare", organisation=cls.ogon)
+        cls.utomstaende = User.objects.create_user("199003031234", "x", yrkesroll="lakare", organisation=cls.ogon)
+        cls.retina = Grupp.objects.create(namn="Retina", organisation=cls.ogon)
+        cls.retina.medlemmar.add(cls.mottagare)
+        cls.glaukom = Grupp.objects.create(namn="Glaukom", organisation=cls.ogon)
+        cls.glaukom.medlemmar.add(cls.utomstaende)
+        cls.patient = Patient.objects.create(personnummer="198001011111", fornamn="Pelle", efternamn="Patient")
+        cls.remiss = skicka_remiss(cls.lakare, cls.patient, cls.retina, anledning="Synnedsättning")
 
     def logged(self, handelse):
         return Aktivitet.objects.filter(remiss=self.remiss, handelse=handelse).exists()

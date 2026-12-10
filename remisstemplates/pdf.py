@@ -15,7 +15,7 @@ def _link_callback(uri, rel):
 
 
 def export_pdf(remiss, *, user):
-    """Rendera remissen (mall + svar i mall_data) till PDF, spara som bilaga och logga. Returnerar Attachment."""
+    """Rendera remissen (remiss.mall + svar i mall_data) till PDF, spara som bilaga och logga. Returnerar Attachment."""
     html = render_to_string("remisstemplates/pdf.html", {"remiss": remiss})
     buf = io.BytesIO()
     result = pisa.CreatePDF(html, dest=buf, encoding="utf-8", link_callback=_link_callback)

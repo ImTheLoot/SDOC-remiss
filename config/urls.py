@@ -22,5 +22,4 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     # /media/ routas medvetet INTE - filer nås bara via files:download (behörighet + logg).
     path("files/", include("files.urls")),
-    path("templates/", include("remisstemplates.urls")),
 ]
