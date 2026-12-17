@@ -1,36 +1,38 @@
 import html
-from io import BytesIO
-from django.http import Http404, HttpResponse
-from django.shortcuts import get_object_or_404
-from django.urls import reverse
-from referrals.services import Aktivitet, ar_mottagare
-from django.shortcuts import get_object_or_404, redirect, render
-from django.contrib.auth.decorators import login_required, user_passes_test
-
-from django.contrib.auth import get_user_model
-from django.db.models import Q
-
-User = get_user_model()
-
-from referrals.queries import patientens_remisser
-from referrals.models import Remiss
-from referrals.services import oppna, skicka_patientremiss
-
-from datetime import date, timedelta
-from django.core.exceptions import ValidationError
-from referrals.models import Patient, Remiss
-from referrals.services import EjBehorig, OgiltigStatus, skicka_remiss, spara_utkast
-
 from datetime import timedelta
+from io import BytesIO
+
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required, user_passes_test
+from django.core.exceptions import ValidationError
+from django.db.models import Case, IntegerField, Q, When
+from django.db.models.functions import Coalesce
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 
-from .forms import PatientremissForm, SkapaAnvandareForm, RedigeraAnvandareForm, GruppForm
 from accounts.models import Grupp
 from audit.logg import logga
 from audit.models import Aktivitet
+from referrals.models import Patient, Remiss
+from referrals.queries import patientens_remisser
+from referrals.services import (
+    EjBehorig,
+    OgiltigStatus,
+    S,
+    ar_mottagare,
+    oppna,
+    skicka_patientremiss,
+    skicka_remiss,
+    skicka_utkast,
+    spara_utkast,
+)
 
-from django.db.models import Case, IntegerField, Q, When
-from django.db.models.functions import Coalesce
+from .forms import GruppForm, PatientremissForm, RedigeraAnvandareForm, SkapaAnvandareForm
+
+User = get_user_model()
 
 #kontrollera roll, utifrån fälten på vår User i databasen (accounts.User)
 def is_admin(user):
