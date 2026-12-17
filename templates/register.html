@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Skapa konto</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+        body {
+            min-height: 100vh; display: flex; justify-content: center; align-items: center;
+            background-color: #f0f2f5; padding: 24px;
+        }
+        .login-container {
+            background-color: white; padding: 28px; border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1); width: 100%; max-width: 380px;
+        }
+        h1 { font-size: 24px; margin-bottom: 6px; }
+        .subtitle { font-size: 14px; color: #666; margin-bottom: 20px; }
+        label { display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 4px; }
+        .input-group { margin-bottom: 14px; }
+        input[type="text"], input[type="password"], input[type="email"] {
+            width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px;
+        }
+        input:focus { outline: none; border-color: #007BFF; box-shadow: 0 0 5px rgba(0,123,255,0.4); }
+        .helper { font-size: 12px; color: #94a3b8; margin-top: 3px; }
+        .button-login {
+            width: 100%; margin-top: 8px; padding: 11px; background-color: #007BFF; color: white;
+            border: none; font-size: 16px; font-weight: bold; cursor: pointer; border-radius: 4px;
+            transition: background-color 0.15s;
+        }
+        .button-login:hover { background-color: #0056b3; }
+        .error-message { color: #dc2626; font-size: 12px; margin-top: 4px; }
+        .login-link { font-size: 13px; color: #475569; margin-top: 18px; text-align: center; }
+        .login-link a { color: #007BFF; text-decoration: none; font-weight: 600; }
+        .login-link a:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <div class="login-container">
+        <h1>Skapa konto</h1>
+        <p class="subtitle">Registrera dig som patient för att skicka och följa dina remisser.</p>
+
+        <form method="post" action="{% url 'register' %}">
+            {% csrf_token %}
+            {% if form.non_field_errors %}<div class="error-message">{{ form.non_field_errors }}</div>{% endif %}
+
+            <div class="input-group">
+                <label for="id_personnummer">Personnummer</label>
+                <input type="text" id="id_personnummer" name="personnummer" placeholder="ÅÅÅÅMMDD-XXXX"
+                       value="{{ form.personnummer.value|default:'' }}" required>
+                {% for e in form.personnummer.errors %}<div class="error-message">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="input-group">
+                <label for="id_first_name">Förnamn</label>
+                <input type="text" id="id_first_name" name="first_name" value="{{ form.first_name.value|default:'' }}" required>
+                {% for e in form.first_name.errors %}<div class="error-message">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="input-group">
+                <label for="id_last_name">Efternamn</label>
+                <input type="text" id="id_last_name" name="last_name" value="{{ form.last_name.value|default:'' }}" required>
+                {% for e in form.last_name.errors %}<div class="error-message">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="input-group">
+                <label for="id_email">E-post (valfritt)</label>
+                <input type="email" id="id_email" name="email" value="{{ form.email.value|default:'' }}">
+                {% for e in form.email.errors %}<div class="error-message">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="input-group">
+                <label for="id_losenord">Lösenord</label>
+                <input type="password" id="id_losenord" name="losenord" required>
+                <div class="helper">Minst 8 tecken, inte för enkelt.</div>
+                {% for e in form.losenord.errors %}<div class="error-message">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="input-group">
+                <label for="id_losenord2">Upprepa lösenord</label>
+                <input type="password" id="id_losenord2" name="losenord2" required>
+                {% for e in form.losenord2.errors %}<div class="error-message">{{ e }}</div>{% endfor %}
+            </div>
+
+            <button type="submit" class="button-login">Skapa konto</button>
+        </form>
+
+        <p class="login-link">Har du redan ett konto? <a href="{% url 'login' %}">Logga in</a></p>
+    </div>
+
+    <script>
+        const pnrInput = document.getElementById('id_personnummer');
+        pnrInput.addEventListener('input', () => {
+            const digits = pnrInput.value.replace(/\D/g, '').slice(0, 12);
+            pnrInput.value = digits.length > 8 ? digits.slice(0, 8) + '-' + digits.slice(8) : digits;
+        });
+    </script>
+</body>
+</html>

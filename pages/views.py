@@ -39,10 +39,13 @@ from referrals.services import (
 )
 
 from accounts.personnummer import normalisera
+from django.contrib.auth import login as auth_login
+
 from .forms import (
     GruppForm,
     PatientremissForm,
     RedigeraAnvandareForm,
+    RegistreringForm,
     RemissmallForm,
     SkapaAnvandareForm,
 )
@@ -104,6 +107,25 @@ def overview(request):
         ctx['drafts_count'] = patientens_remisser(user).count()
 
     return render(request, 'overview.html', ctx)
+
+
+# Självregistrering: en ny patient skapar ett eget konto och loggas in direkt.
+def register(request):
+    if request.user.is_authenticated:
+        return redirect('overview')
+
+    if request.method == 'POST':
+        form = RegistreringForm(request.POST)
+        if form.is_valid():
+            user = form.save()
+            auth_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+            messages.success(request, "Välkommen! Ditt konto är skapat.")
+            return redirect('overview')
+    else:
+        form = RegistreringForm()
+
+    return render(request, 'register.html', {'form': form})
+
 
 #personalsidor (läkare, sjuksköterskor m.fl.)
 @login_required
@@ -265,6 +287,7 @@ def _remissnummer(remiss):
 
 
 @login_required
+@user_passes_test(is_personal, login_url='redirect_user')
 def my_referrals(request):
     active_tab = request.GET.get('tab', 'alla').strip()
     query = request.GET.get('q', '').strip()
@@ -574,6 +597,7 @@ def referral_pdf(request, remiss_id):
     return response
 
 @login_required
+@user_passes_test(is_personal, login_url='redirect_user')
 def inbox(request):
     Grupp = Remiss._meta.get_field('mottagare_grupp').related_model
 

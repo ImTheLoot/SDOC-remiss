@@ -1,10 +1,12 @@
 from django import forms
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils.text import slugify
 
 from accounts.models import Grupp, Organisation, User
 from accounts.personnummer import normalisera
-from referrals.models import Remissmall
+from referrals.models import Patient, Remissmall
 
 
 class PatientremissForm(forms.Form):
@@ -258,3 +260,57 @@ class RemissmallForm(forms.ModelForm):
         if commit:
             mall.save()
         return mall
+
+
+class RegistreringForm(forms.Form):
+    """Självregistrering: en patient skapar ett eget konto och en patientrad."""
+
+    personnummer = forms.CharField(label="Personnummer", help_text="ÅÅÅÅMMDD-XXXX")
+    first_name = forms.CharField(label="Förnamn", max_length=100)
+    last_name = forms.CharField(label="Efternamn", max_length=100)
+    email = forms.EmailField(label="E-post", required=False)
+    losenord = forms.CharField(label="Lösenord", widget=forms.PasswordInput())
+    losenord2 = forms.CharField(label="Upprepa lösenord", widget=forms.PasswordInput())
+
+    def clean_personnummer(self):
+        pnr = normalisera(self.cleaned_data["personnummer"])  # kastar fel vid fel format
+        if User.objects.filter(personnummer=pnr).exists():
+            raise ValidationError("Det finns redan ett konto med det personnumret.")
+        return pnr
+
+    def clean(self):
+        cleaned = super().clean()
+        p1, p2 = cleaned.get("losenord"), cleaned.get("losenord2")
+        if p1 and p2 and p1 != p2:
+            self.add_error("losenord2", "Lösenorden matchar inte.")
+        elif p1:
+            try:
+                validate_password(p1)  # Djangos lösenordsregler
+            except ValidationError as e:
+                self.add_error("losenord", e)
+        return cleaned
+
+    @transaction.atomic
+    def save(self):
+        pnr = self.cleaned_data["personnummer"]
+        user = User.objects.create_user(
+            pnr,
+            self.cleaned_data["losenord"],
+            first_name=self.cleaned_data["first_name"],
+            last_name=self.cleaned_data["last_name"],
+            email=self.cleaned_data["email"],
+        )
+        # Koppla till en befintlig patientrad om den redan finns, annars skapa en.
+        patient, skapad = Patient.objects.get_or_create(
+            personnummer=pnr,
+            defaults={
+                "fornamn": self.cleaned_data["first_name"],
+                "efternamn": self.cleaned_data["last_name"],
+                "epost": self.cleaned_data["email"],
+                "konto": user,
+            },
+        )
+        if not skapad and patient.konto is None:
+            patient.konto = user
+            patient.save(update_fields=["konto"])
+        return user
