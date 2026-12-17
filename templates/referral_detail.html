@@ -1,0 +1,453 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<style>
+    .back-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #475569;
+        font-size: 14px;
+        font-weight: 500;
+        text-decoration: none;
+        margin-bottom: 18px;
+    }
+    .back-link:hover {
+        color: #0f172a;
+    }
+
+    .alert-error {
+        background-color: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #b91c1c;
+        border-radius: 8px;
+        padding: 12px 16px;
+        font-size: 13px;
+        margin-bottom: 16px;
+    }
+
+    .detail-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 20px;
+        flex-wrap: wrap;
+        margin-bottom: 22px;
+    }
+    .ref-number {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        color: #64748b;
+        margin: 0 0 4px 0;
+    }
+    .patient-heading {
+        font-size: 28px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0 0 10px 0;
+    }
+    .status-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .badge-status {
+        display: inline-block;
+        background-color: #dbeafe;
+        color: #1d4ed8;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 12px;
+        border-radius: 999px;
+    }
+    .badge-prio {
+        font-size: 12px;
+        font-weight: 600;
+        color: #64748b;
+    }
+
+    .header-actions {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 10px;
+    }
+    .action-buttons-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+    .btn-send-draft {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background-color: #2563eb;
+        border: 1px solid #2563eb;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 8px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-family: inherit;
+    }
+    .btn-send-draft:hover:not(:disabled) {
+        background-color: #1d4ed8;
+    }
+    .btn-send-draft:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+    .btn-pdf {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background-color: #ffffff;
+        border: 1px solid #cbd5e1;
+        color: #0f172a;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 8px 16px;
+        border-radius: 8px;
+        text-decoration: none;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .btn-pdf:hover {
+        background-color: #2563eb;
+        border-color: #2563eb;
+        color: #ffffff;
+    }
+    .draft-hint {
+        font-size: 12px;
+        color: #b45309;
+    }
+    .timestamps {
+        text-align: right;
+        font-size: 12px;
+        color: #64748b;
+        line-height: 1.5;
+    }
+
+    .detail-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.8fr) minmax(280px, 1fr);
+        gap: 20px;
+        align-items: start;
+    }
+    @media (max-width: 960px) {
+        .detail-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+    .column-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+    }
+
+    .detail-card {
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        padding: 24px;
+    }
+    .card-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0 0 18px 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .info-grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px 24px;
+    }
+    @media (max-width: 600px) {
+        .info-grid-2 {
+            grid-template-columns: 1fr;
+        }
+    }
+    .info-label {
+        font-size: 12px;
+        color: #64748b;
+        margin: 0 0 3px 0;
+    }
+    .info-value {
+        font-size: 14px;
+        font-weight: 600;
+        color: #0f172a;
+        margin: 0;
+        word-break: break-word;
+    }
+
+    .divider {
+        border: none;
+        border-top: 1px solid #f1f5f9;
+        margin: 18px 0;
+    }
+    .content-block {
+        margin-bottom: 18px;
+    }
+    .content-block:last-child {
+        margin-bottom: 0;
+    }
+    .section-label {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #64748b;
+        margin: 0 0 5px 0;
+    }
+    .content-text {
+        font-size: 14px;
+        color: #0f172a;
+        margin: 0;
+        line-height: 1.5;
+        white-space: pre-line;
+    }
+
+    .routing-item {
+        margin-bottom: 14px;
+    }
+    .routing-item:last-child {
+        margin-bottom: 0;
+    }
+
+    .timeline {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+    }
+    .timeline-item {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+    }
+    .timeline-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        background-color: #2563eb;
+        margin-top: 6px;
+        flex-shrink: 0;
+    }
+    .timeline-body {
+        min-width: 0;
+        flex: 1;
+    }
+    .timeline-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: #0f172a;
+        margin: 0 0 2px 0;
+    }
+    .timeline-meta {
+        font-size: 12px;
+        color: #64748b;
+        margin: 0 0 6px 0;
+    }
+    .timeline-chip {
+        display: block;
+        background-color: #f1f5f9;
+        color: #475569;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 11px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        margin-top: 4px;
+        word-break: break-word;
+    }
+</style>
+
+<a href="{{ back_url }}" class="back-link">← Tillbaka</a>
+
+{% if action_error %}
+    <div class="alert-error">{{ action_error }}</div>
+{% endif %}
+
+<div class="detail-header">
+    <div>
+        <p class="ref-number">{{ ref_nummer }}</p>
+        <h1 class="patient-heading">{{ remiss.patient.fornamn }} {{ remiss.patient.efternamn }}</h1>
+        <div class="status-row">
+            <span class="badge-status">{{ remiss.get_status_display|default:remiss.status }}</span>
+            <span class="badge-prio">
+                {% if remiss.prioritet %}{{ remiss.get_prioritet_display|default:remiss.prioritet }}{% else %}—{% endif %}
+            </span>
+        </div>
+    </div>
+
+    <div class="header-actions">
+        <div class="action-buttons-row">
+            {% if kan_skicka_utkast %}
+            <form method="post" action="{% url 'send_draft' remiss.id %}" style="margin: 0;">
+                {% csrf_token %}
+                <button type="submit" class="btn-send-draft" {% if not remiss.mottagare_grupp_id %}disabled{% endif %}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="22" y1="2" x2="11" y2="13"></line>
+                        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                    </svg>
+                    Skicka utkast
+                </button>
+            </form>
+            {% endif %}
+
+            <a href="{% url 'referral_pdf' remiss.id %}" class="btn-pdf">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                    <polyline points="10 9 9 9 8 9"></polyline>
+                </svg>
+                Exportera PDF
+            </a>
+        </div>
+        {% if kan_skicka_utkast and not remiss.mottagare_grupp_id %}
+            <div class="draft-hint">Mottagargrupp saknas på utkastet.</div>
+        {% endif %}
+        <div class="timestamps">
+            <div>Skapad: {{ remiss.skapad|date:"Y-m-d H:i" }}</div>
+            {% if remiss.skickad %}
+                <div>Skickad: {{ remiss.skickad|date:"Y-m-d H:i" }}</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="detail-grid">
+    <div class="column-stack">
+        <div class="detail-card">
+            <h2 class="card-title">Patient</h2>
+            <div class="info-grid-2">
+                <div>
+                    <p class="info-label">Namn</p>
+                    <p class="info-value">{{ remiss.patient.fornamn }} {{ remiss.patient.efternamn }}</p>
+                </div>
+                <div>
+                    <p class="info-label">Personnummer</p>
+                    <p class="info-value">{{ remiss.patient.personnummer|default:"—" }}</p>
+                </div>
+                <div>
+                    <p class="info-label">Födelsedatum</p>
+                    <p class="info-value">{% if remiss.patient.fodelsedatum %}{{ remiss.patient.fodelsedatum|date:"Y-m-d" }}{% else %}—{% endif %}</p>
+                </div>
+                <div>
+                    <p class="info-label">Telefon</p>
+                    <p class="info-value">{{ remiss.patient.telefon|default:"—" }}</p>
+                </div>
+                <div>
+                    <p class="info-label">E-post</p>
+                    <p class="info-value">{{ remiss.patient.epost|default:"—" }}</p>
+                </div>
+                <div>
+                    <p class="info-label">Adress</p>
+                    <p class="info-value">{{ remiss.patient.adress|default:"—" }}</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="detail-card">
+            <h2 class="card-title">Remissinnehåll</h2>
+
+            <div>
+                <p class="info-label">Remisstyp</p>
+                <p class="info-value">{{ remiss.get_remisstyp_display|default:remiss.remisstyp|default:"—" }}</p>
+            </div>
+
+            <hr class="divider">
+
+            <div class="content-block">
+                <p class="section-label">Anledning</p>
+                <p class="content-text">{{ remiss.anledning|default:"—" }}</p>
+            </div>
+
+            <div class="content-block">
+                <p class="section-label">Symtombeskrivning</p>
+                <p class="content-text">{{ remiss.symtombeskrivning|default:"—" }}</p>
+            </div>
+
+            {% if tidigare_atgarder %}
+            <div class="content-block">
+                <p class="section-label">Tidigare åtgärder</p>
+                <p class="content-text">{{ tidigare_atgarder }}</p>
+            </div>
+            {% endif %}
+
+            {% if strukturerade_falt %}
+            <hr class="divider">
+            <div class="content-block">
+                <p class="section-label">Strukturerade fält</p>
+                <div class="info-grid-2" style="margin-top: 8px;">
+                    {% for key, val in strukturerade_falt %}
+                    <div>
+                        <p class="info-label">{{ key }}</p>
+                        <p class="info-value">{{ val }}</p>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="column-stack">
+        <div class="detail-card">
+            <h2 class="card-title">Routning</h2>
+            <div class="routing-item">
+                <p class="info-label">Avsändare</p>
+                <p class="info-value">{{ avsandare_text }}</p>
+            </div>
+            <div class="routing-item">
+                <p class="info-label">Mottagare</p>
+                <p class="info-value">{{ mottagare_text }}</p>
+            </div>
+            <div class="routing-item">
+                <p class="info-label">Målgrupp</p>
+                <p class="info-value">{{ malgrupp_text }}</p>
+            </div>
+        </div>
+
+        <div class="detail-card">
+            <h2 class="card-title">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                </svg>
+                Aktivitetstidslinje
+            </h2>
+
+            <div class="timeline">
+                {% for log in aktiviteter %}
+                <div class="timeline-item">
+                    <span class="timeline-dot"></span>
+                    <div class="timeline-body">
+                        <p class="timeline-title">{{ log.get_handelse_display|default:log.handelse }}</p>
+                        <p class="timeline-meta">
+                            {{ log.tidpunkt|date:"Y-m-d H:i" }}
+                            {% if log.anvandare %} · {{ log.anvandare.get_full_name|default:log.anvandare.personnummer }}{% endif %}
+                        </p>
+                        {% if log.beskrivning %}
+                            <span class="timeline-chip">{{ log.beskrivning }}</span>
+                        {% endif %}
+                        {% if log.entitetstyp or log.entitet_id %}
+                            <span class="timeline-chip">{{ log.entitetstyp }}{% if log.entitetstyp and log.entitet_id %}: {% endif %}{{ log.entitet_id }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% empty %}
+                <p style="font-size: 13px; color: #64748b; margin: 0;">Ingen aktivitet loggad ännu.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

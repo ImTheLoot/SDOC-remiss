@@ -1,4 +1,9 @@
-from django.contrib import messages
+import html
+from io import BytesIO
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404
+from django.urls import reverse
+from referrals.services import Aktivitet, ar_mottagare
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required, user_passes_test
 
@@ -13,10 +18,33 @@ from referrals.services import oppna, skicka_patientremiss
 
 from datetime import date, timedelta
 from django.core.exceptions import ValidationError
+<<<<<<< Updated upstream
 from referrals.models import Patient, Remiss
 from referrals.services import EjBehorig, OgiltigStatus, skicka_remiss, spara_utkast
 from accounts.personnummer import normalisera
 
+=======
+from referrals.models import Patient, Remiss, Svar
+from referrals.services import (
+    Aktivitet,
+    EjBehorig,
+    OgiltigStatus,
+    S,
+    ar_mottagare,
+    avvisa,
+    begar_komplettering,
+    besvara,
+    komplettera,
+    oppna,
+    satt_pa_vantelista,
+    satt_prioritet,
+    skicka_remiss,
+    skicka_utkast,
+    spara_utkast,
+    tilldela,
+    uppdatera_utkast,
+)
+>>>>>>> Stashed changes
 from datetime import timedelta
 from django.utils import timezone
 
@@ -24,6 +52,9 @@ from .forms import PatientremissForm, SkapaAnvandareForm, RedigeraAnvandareForm,
 from accounts.models import Grupp
 from audit.logg import logga
 from audit.models import Aktivitet
+
+from django.db.models import Case, IntegerField, Q, When
+from django.db.models.functions import Coalesce
 
 #kontrollera roll, utifrån fälten på vår User i databasen (accounts.User)
 def is_admin(user):
@@ -181,16 +212,357 @@ def create_referral(request):
 
     return render(request, 'create_referral.html', context)
 
+def _remissnummer(remiss):
+    year = remiss.skapad.year if remiss.skapad else timezone.now().year
+    rid = f"{remiss.id:05d}" if isinstance(remiss.id, int) else str(remiss.id)[:8]
+    return f"REM-{year}-{rid}"
+
+
 @login_required
-@user_passes_test(is_personal, login_url='redirect_user')
 def my_referrals(request):
-    return render(request, 'my_referrals.html')
+    active_tab = request.GET.get('tab', 'alla').strip()
+    query = request.GET.get('q', '').strip()
+
+    base_qs = (
+        Remiss.objects.select_related(
+            'patient',
+            'avsandare',
+            'avsandare_grupp__organisation',
+            'mottagare_grupp__organisation',
+            'handlaggare',
+        )
+        .filter(avsandare=request.user)
+        .annotate(sorteringstid=Coalesce('skickad', 'skapad'))
+        .order_by('-sorteringstid')
+    )
+
+    tab_filters = {
+        'alla': None,
+        'utkast': [S.UTKAST],
+        'skickade': ['skickad', 'levererad', 'oppnad', 'komplettering', 'vantelista'],
+        'besvarade': ['besvarad', 'avvisad'],
+    }
+    if active_tab not in tab_filters:
+        active_tab = 'alla'
+
+    qs = base_qs
+    if tab_filters[active_tab] is not None:
+        qs = qs.filter(status__in=tab_filters[active_tab])
+
+    if query:
+        qs = qs.filter(
+            Q(patient__fornamn__icontains=query)
+            | Q(patient__efternamn__icontains=query)
+            | Q(patient__personnummer__icontains=query)
+            | Q(anledning__icontains=query)
+            | Q(symtombeskrivning__icontains=query)
+        )
+
+    remisser = list(qs)
+    for r in remisser:
+        r.ref_nummer = _remissnummer(r)
+
+    return render(request, 'my_referrals.html', {
+        'remisser': remisser,
+        'active_tab': active_tab,
+        'query': query,
+    })
+
+
+def _hamta_remiss_detaljer(request, remiss_id):
+    remiss = get_object_or_404(
+        Remiss.objects.select_related(
+            'patient',
+            'avsandare',
+            'avsandare_grupp__organisation',
+            'mottagare_grupp__organisation',
+            'handlaggare',
+            'mall',
+        ),
+        pk=remiss_id,
+    )
+
+    har_atkomst = (
+        request.user.is_superuser
+        or remiss.avsandare_id == request.user.pk
+        or ar_mottagare(remiss, request.user)
+    )
+    if not har_atkomst:
+        raise Http404("Du saknar behörighet att visa denna remiss.")
+
+    mall_data = remiss.mall_data if isinstance(remiss.mall_data, dict) else {}
+    tidigare_atgarder = mall_data.get('tidigare_atgarder') or ''
+    strukturerade_falt = [
+        (k, v)
+        for k, v in mall_data.items()
+        if k != 'tidigare_atgarder' and v not in (None, '')
+    ]
+
+    aktiviteter = (
+        Aktivitet.objects.select_related('anvandare', 'grupp')
+        .filter(remiss=remiss)
+        .order_by('tidpunkt')
+    )
+
+    avsandare_org = getattr(remiss.avsandare_grupp, 'organisation', None) if remiss.avsandare_grupp else None
+    mottagare_org = getattr(remiss.mottagare_grupp, 'organisation', None) if remiss.mottagare_grupp else None
+
+    return {
+        'remiss': remiss,
+        'ref_nummer': _remissnummer(remiss),
+        'avsandare_text': str(avsandare_org or remiss.avsandare_grupp or remiss.avsandare or '—'),
+        'mottagare_text': str(mottagare_org or '—'),
+        'malgrupp_text': str(remiss.mottagare_grupp or '—'),
+        'tidigare_atgarder': tidigare_atgarder,
+        'strukturerade_falt': strukturerade_falt,
+        'aktiviteter': aktiviteter,
+        'kan_skicka_utkast': remiss.status == S.UTKAST and remiss.avsandare_id == request.user.pk,
+    }
+
 
 @login_required
-@user_passes_test(is_personal, login_url='redirect_user')
-def inbox(request):
-    return render(request, 'inbox.html')
+def referral_detail(request, remiss_id):
+    ctx = _hamta_remiss_detaljer(request, remiss_id)
+    ctx['back_url'] = reverse('inbox') if request.GET.get('from') == 'inbox' else reverse('my_referrals')
+    return render(request, 'referral_detail.html', ctx)
 
+@login_required
+def send_draft(request, remiss_id):
+    if request.method != 'POST':
+        return redirect('referral_detail', remiss_id=remiss_id)
+
+    remiss = get_object_or_404(Remiss, pk=remiss_id)
+    try:
+        skicka_utkast(remiss, request.user)
+        return redirect('referral_detail', remiss_id=remiss.id)
+    except (EjBehorig, OgiltigStatus, ValueError, ValidationError) as e:
+        ctx = _hamta_remiss_detaljer(request, remiss_id)
+        ctx['back_url'] = reverse('my_referrals')
+        ctx['action_error'] = str(e)
+        return render(request, 'referral_detail.html', ctx)
+
+@login_required
+def referral_pdf(request, remiss_id):
+    ctx = _hamta_remiss_detaljer(request, remiss_id)
+    remiss = ctx['remiss']
+    ref_nr = ctx['ref_nummer']
+
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib.units import mm
+        from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    except ImportError:
+        return render(request, 'referral_print.html', ctx)
+
+    def esc(val):
+        if val in (None, ''):
+            return '—'
+        return html.escape(str(val)).replace('\n', '<br/>')
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=20 * mm,
+        rightMargin=20 * mm,
+        topMargin=18 * mm,
+        bottomMargin=18 * mm,
+        title=ref_nr,
+    )
+
+    s_title = ParagraphStyle('title', fontName='Helvetica-Bold', fontSize=18, textColor=colors.HexColor('#0f172a'))
+    s_ref = ParagraphStyle('ref', fontName='Helvetica', fontSize=10, textColor=colors.HexColor('#64748b'), alignment=2)
+    s_meta = ParagraphStyle('meta', fontName='Helvetica', fontSize=8.5, textColor=colors.HexColor('#64748b'))
+    s_section = ParagraphStyle('section', fontName='Helvetica-Bold', fontSize=8.5, textColor=colors.HexColor('#64748b'), spaceBefore=10, spaceAfter=4)
+    s_label = ParagraphStyle('label', fontName='Helvetica-Bold', fontSize=9, textColor=colors.HexColor('#64748b'))
+    s_value = ParagraphStyle('value', fontName='Helvetica', fontSize=9.5, textColor=colors.HexColor('#0f172a'), leading=13)
+
+    story = []
+
+    header_tbl = Table([[Paragraph('REMISS', s_title), Paragraph(esc(ref_nr), s_ref)]], colWidths=[110 * mm, 60 * mm])
+    header_tbl.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
+    story.append(header_tbl)
+    story.append(HRFlowable(width='100%', thickness=1.5, color=colors.HexColor('#0f172a'), spaceBefore=6, spaceAfter=6))
+
+    meta_parts = [f"Status: {remiss.get_status_display() or remiss.status}"]
+    if remiss.skapad:
+        meta_parts.append(f"Skapad {timezone.localtime(remiss.skapad).strftime('%Y-%m-%d %H:%M')}")
+    if remiss.skickad:
+        meta_parts.append(f"Skickad {timezone.localtime(remiss.skickad).strftime('%Y-%m-%d %H:%M')}")
+    story.append(Paragraph(esc(' · '.join(meta_parts)), s_meta))
+    story.append(Spacer(1, 6))
+
+    def add_kv_section(title, pairs):
+        story.append(HRFlowable(width='100%', thickness=0.5, color=colors.HexColor('#e2e8f0'), spaceBefore=6, spaceAfter=2))
+        story.append(Paragraph(esc(title), s_section))
+        rows = [[Paragraph(esc(k), s_label), Paragraph(esc(v), s_value)] for k, v in pairs]
+        tbl = Table(rows, colWidths=[48 * mm, 122 * mm])
+        tbl.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+            ('TOPPADDING', (0, 0), (-1, -1), 2),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+        ]))
+        story.append(tbl)
+
+    def add_text_section(title, text):
+        story.append(HRFlowable(width='100%', thickness=0.5, color=colors.HexColor('#e2e8f0'), spaceBefore=6, spaceAfter=2))
+        story.append(Paragraph(esc(title), s_section))
+        story.append(Paragraph(esc(text), s_value))
+
+    add_kv_section('ROUTNING', [
+        ('Avsändare', ctx['avsandare_text']),
+        ('Mottagare', ctx['mottagare_text']),
+        ('Målgrupp', ctx['malgrupp_text']),
+        ('Remisstyp', remiss.get_remisstyp_display() or remiss.remisstyp),
+    ])
+
+    p = remiss.patient
+    add_kv_section('PATIENT', [
+        ('Namn', f"{p.fornamn} {p.efternamn}".strip()),
+        ('Personnummer', p.personnummer),
+        ('Födelsedatum', p.fodelsedatum.strftime('%Y-%m-%d') if p.fodelsedatum else '—'),
+        ('Telefon', p.telefon),
+        ('E-post', p.epost),
+        ('Adress', p.adress),
+    ])
+
+    add_text_section('ANLEDNING TILL REMISS', remiss.anledning)
+    add_text_section('SYMTOMBESKRIVNING', remiss.symtombeskrivning)
+    if ctx['tidigare_atgarder']:
+        add_text_section('TIDIGARE ÅTGÄRDER', ctx['tidigare_atgarder'])
+    if ctx['strukturerade_falt']:
+        add_kv_section('STRUKTURERADE FÄLT', ctx['strukturerade_falt'])
+
+    doc.build(story)
+    response = HttpResponse(buffer.getvalue(), content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{ref_nr}.pdf"'
+    return response
+
+@login_required
+def inbox(request):
+    Grupp = Remiss._meta.get_field('mottagare_grupp').related_model
+
+    # Grupper som användaren har tillgång till i gruppväljaren
+    if request.user.is_superuser:
+        valbara_grupper = Grupp.objects.all()
+    else:
+        valbara_grupper = Grupp.objects.filter(
+            Q(medlemmar=request.user) | Q(omdirigera_till=request.user)
+        ).distinct()
+
+    base_qs = (
+        Remiss.objects.select_related(
+            'patient',
+            'avsandare',
+            'avsandare_grupp',
+            'mottagare_grupp',
+            'handlaggare',
+        )
+        .exclude(status=S.UTKAST)
+        .filter(mottagare_grupp__isnull=False)
+        .annotate(
+            sorteringstid=Coalesce('levererad', 'skickad', 'skapad'),
+            prio_order=Case(
+                When(prioritet='1', then=1),
+                When(prioritet='2', then=2),
+                When(prioritet='3', then=3),
+                default=4,
+                output_field=IntegerField(),
+            ),
+        )
+    )
+
+    # Matchar referrals.services.ar_mottagare
+    if not request.user.is_superuser:
+        base_qs = base_qs.filter(
+            Q(handlaggare=request.user)
+            | Q(mottagare_grupp__omdirigera_till=request.user)
+            | Q(mottagare_grupp__medlemmar=request.user)
+        ).distinct()
+
+    # Handläggaralternativ till filtret
+    handlaggare_list = User.objects.filter(
+        id__in=base_qs.exclude(handlaggare__isnull=True).values_list('handlaggare_id', flat=True)
+    ).distinct().order_by('first_name', 'last_name')
+
+    prioriteter = Remiss._meta.get_field('prioritet').choices
+
+    # Läs filter och aktiv flik från URL
+    selected_group = request.GET.get('grupp', '').strip()
+    active_tab = request.GET.get('tab', 'inkomna').strip()
+    query = request.GET.get('q', '').strip()
+    selected_handlaggare = request.GET.get('handlaggare', '').strip()
+    selected_priority = request.GET.get('prioritet', '').strip()
+    selected_date = request.GET.get('datum', '').strip()
+    selected_sort = request.GET.get('sort', 'nyast').strip()
+
+    tab_statuses = {
+        'inkomna': ['skickad', 'levererad'],
+        'pagaende': ['oppnad', 'komplettering'],
+        'vantelista': ['vantelista'],
+        'besvarade': ['besvarad', 'avvisad'],
+    }
+    if active_tab not in tab_statuses:
+        active_tab = 'inkomna'
+
+    qs = base_qs.filter(status__in=tab_statuses[active_tab])
+
+    if selected_group.isdigit():
+        qs = qs.filter(mottagare_grupp_id=int(selected_group))
+
+    if selected_handlaggare == 'unassigned':
+        qs = qs.filter(handlaggare__isnull=True)
+    elif selected_handlaggare.isdigit():
+        qs = qs.filter(handlaggare_id=int(selected_handlaggare))
+
+    if selected_priority:
+        qs = qs.filter(prioritet=selected_priority)
+
+    now = timezone.now()
+    if selected_date == 'idag':
+        start_of_day = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
+        qs = qs.filter(sorteringstid__gte=start_of_day)
+    elif selected_date == '7d':
+        qs = qs.filter(sorteringstid__gte=now - timedelta(days=7))
+    elif selected_date == '30d':
+        qs = qs.filter(sorteringstid__gte=now - timedelta(days=30))
+
+    if query:
+        qs = qs.filter(
+            Q(patient__fornamn__icontains=query)
+            | Q(patient__efternamn__icontains=query)
+            | Q(patient__personnummer__icontains=query)
+            | Q(anledning__icontains=query)
+            | Q(symtombeskrivning__icontains=query)
+            | Q(avsandare__first_name__icontains=query)
+            | Q(avsandare__last_name__icontains=query)
+        )
+
+    if selected_sort == 'aldst':
+        qs = qs.order_by('sorteringstid')
+    elif selected_sort == 'prioritet':
+        qs = qs.order_by('prio_order', '-sorteringstid')
+    else:
+        selected_sort = 'nyast'
+        qs = qs.order_by('-sorteringstid')
+
+    return render(request, 'inbox.html', {
+        'remisser': qs,
+        'valbara_grupper': valbara_grupper,
+        'selected_group': selected_group,
+        'active_tab': active_tab,
+        'query': query,
+        'handlaggare_list': handlaggare_list,
+        'selected_handlaggare': selected_handlaggare,
+        'prioriteter': prioriteter,
+        'selected_priority': selected_priority,
+        'selected_date': selected_date,
+        'selected_sort': selected_sort,
+    })
 @login_required
 @user_passes_test(is_personal, login_url='redirect_user')
 def waiting_list(request):

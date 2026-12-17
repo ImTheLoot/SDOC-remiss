@@ -20,4 +20,8 @@ urlpatterns = [
     path("users/create/", views.create_user, name="create_user"),
     path("users/<int:user_id>/edit/", views.edit_user, name="edit_user"),
     path("users/<int:user_id>/toggle/", views.toggle_user_active, name="toggle_user_active"),
+    path('referrals/<int:remiss_id>/', views.referral_detail, name='referral_detail'),
+    path('referrals/<int:remiss_id>/pdf/', views.referral_pdf, name='referral_pdf'),
+    path('referrals/<int:remiss_id>/send/', views.send_draft, name='send_draft'),
+    #path('referrals/<int:remiss_id>/action/', views.referral_action, name='referral_action'),
 ]

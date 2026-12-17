@@ -1,6 +1,408 @@
 {% extends 'base.html' %}
 
 {% block content %}
-    <h1>Remisskorg</h1>
-    <p>Här kan du se dina remisser.</p>
+<style>
+    .inbox-header {
+        margin-bottom: 20px;
+    }
+    .overview-title {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #64748b;
+        margin: 0 0 4px 0;
+    }
+    .welcome-message {
+        font-size: 24px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0;
+    }
+
+    .controls-row-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+    }
+    .controls-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+
+    .inbox-select {
+        appearance: auto;
+        padding: 9px 14px;
+        font-size: 14px;
+        font-weight: 500;
+        color: #1e293b;
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        outline: none;
+        cursor: pointer;
+        font-family: inherit;
+    }
+    .inbox-select:focus {
+        border-color: #2563eb;
+    }
+    .group-select {
+        min-width: 190px;
+    }
+
+    .tabs-bar {
+        display: inline-flex;
+        align-items: center;
+        background-color: #f1f5f9;
+        border-radius: 10px;
+        padding: 4px;
+        gap: 2px;
+    }
+    .tab-btn {
+        border: none;
+        background: transparent;
+        color: #475569;
+        font-size: 14px;
+        font-weight: 500;
+        padding: 6px 14px;
+        border-radius: 7px;
+        cursor: pointer;
+        font-family: inherit;
+        transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .tab-btn:hover {
+        color: #0f172a;
+    }
+    .tab-btn.active {
+        background-color: #ffffff;
+        color: #0f172a;
+        font-weight: 600;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+
+    .search-input-box {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 8px 12px;
+        min-width: 240px;
+        max-width: 300px;
+        flex: 1;
+    }
+    .search-input-box:focus-within {
+        border-color: #2563eb;
+    }
+    .search-input-box input {
+        border: none;
+        outline: none;
+        width: 100%;
+        font-size: 14px;
+        color: #1e293b;
+        font-family: inherit;
+    }
+    .search-input-box input::placeholder {
+        color: #94a3b8;
+    }
+
+    .controls-row-filters {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+    }
+
+    .sort-box {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 0 10px 0 12px;
+    }
+    .sort-box:focus-within {
+        border-color: #2563eb;
+    }
+    .sort-box select {
+        border: none;
+        outline: none;
+        background: transparent;
+        padding: 9px 4px;
+        font-size: 14px;
+        font-weight: 500;
+        color: #1e293b;
+        cursor: pointer;
+        font-family: inherit;
+    }
+
+    .inbox-card {
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        overflow-x: auto;
+    }
+    .card-header {
+        padding: 18px 22px 12px 22px;
+    }
+    .result-count {
+        font-size: 15px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0;
+    }
+
+    .empty-state {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 64px 24px 80px 24px;
+    }
+    .empty-icon-circle {
+        width: 48px;
+        height: 48px;
+        border-radius: 999px;
+        background-color: #eff6ff;
+        color: #2563eb;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 16px;
+    }
+    .empty-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0 0 6px 0;
+    }
+    .empty-subtitle {
+        font-size: 14px;
+        color: #64748b;
+        margin: 0;
+    }
+
+    .inbox-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+    }
+    .inbox-table th {
+        font-size: 13px;
+        font-weight: 500;
+        color: #64748b;
+        padding: 12px 22px;
+        border-top: 1px solid #e2e8f0;
+        border-bottom: 1px solid #e2e8f0;
+        white-space: nowrap;
+    }
+    .inbox-table td {
+        padding: 15px 22px;
+        font-size: 14px;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+    }
+    .inbox-table tr:last-child td {
+        border-bottom: none;
+    }
+    .inbox-table tr:hover {
+        background-color: #f8fafc;
+    }
+
+    .cell-primary {
+        font-weight: 600;
+        color: #0f172a;
+    }
+    .cell-muted {
+        font-size: 12px;
+        color: #64748b;
+        margin-top: 2px;
+    }
+    .cell-date {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 13px;
+        color: #334155;
+        white-space: nowrap;
+    }
+    .badge {
+        display: inline-block;
+        background-color: #f1f5f9;
+        color: #1e293b;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        white-space: nowrap;
+    }
+    .badge-status {
+        background-color: #ffffff;
+        border: 1px solid #cbd5e1;
+    }
+</style>
+
+<div class="inbox-header">
+    <p class="overview-title">Remisskorg</p>
+    <h1 class="welcome-message">Inkommande remisser</h1>
+</div>
+
+<form method="get" id="inbox-filter-form">
+    <input type="hidden" name="tab" id="tab-input" value="{{ active_tab }}">
+
+    <div class="controls-row-top">
+        <div class="controls-left">
+            <select name="grupp" class="inbox-select group-select" onchange="this.form.submit()">
+                <option value="">Alla grupper</option>
+                {% for g in valbara_grupper %}
+                    <option value="{{ g.id }}" {% if selected_group == g.id|stringformat:"s" %}selected{% endif %}>
+                        {{ g.namn|default:g }}
+                    </option>
+                {% endfor %}
+            </select>
+
+            <div class="tabs-bar" role="tablist">
+                <button type="button" class="tab-btn {% if active_tab == 'inkomna' %}active{% endif %}" onclick="setTab('inkomna')">Inkomna</button>
+                <button type="button" class="tab-btn {% if active_tab == 'pagaende' %}active{% endif %}" onclick="setTab('pagaende')">Pågående</button>
+                <button type="button" class="tab-btn {% if active_tab == 'vantelista' %}active{% endif %}" onclick="setTab('vantelista')">Väntelista</button>
+                <button type="button" class="tab-btn {% if active_tab == 'besvarade' %}active{% endif %}" onclick="setTab('besvarade')">Besvarade</button>
+            </div>
+        </div>
+
+        <div class="search-input-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="text" name="q" value="{{ query }}" placeholder="Sök patient, personnr, avsändare, remiss...">
+        </div>
+    </div>
+
+    <div class="controls-row-filters">
+        <select name="handlaggare" class="inbox-select" onchange="this.form.submit()">
+            <option value="">Alla handläggare</option>
+            <option value="unassigned" {% if selected_handlaggare == 'unassigned' %}selected{% endif %}>Ej tilldelad</option>
+            {% for h in handlaggare_list %}
+                <option value="{{ h.id }}" {% if selected_handlaggare == h.id|stringformat:"s" %}selected{% endif %}>
+                    {{ h.get_full_name|default:h.personnummer }}
+                </option>
+            {% endfor %}
+        </select>
+
+        <select name="prioritet" class="inbox-select" onchange="this.form.submit()">
+            <option value="">Alla prioriteter</option>
+            {% for val, label in prioriteter %}
+                <option value="{{ val }}" {% if selected_priority == val %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+
+        <select name="datum" class="inbox-select" onchange="this.form.submit()">
+            <option value="">Alla datum</option>
+            <option value="idag" {% if selected_date == 'idag' %}selected{% endif %}>Idag</option>
+            <option value="7d" {% if selected_date == '7d' %}selected{% endif %}>Senaste 7 dagarna</option>
+            <option value="30d" {% if selected_date == '30d' %}selected{% endif %}>Senaste 30 dagarna</option>
+        </select>
+
+        <div class="sort-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M7 15l5 5 5-5"></path>
+                <path d="M7 9l5-5 5 5"></path>
+            </svg>
+            <select name="sort" onchange="this.form.submit()">
+                <option value="nyast" {% if selected_sort == 'nyast' %}selected{% endif %}>Sortera: Inkommen (nyast)</option>
+                <option value="aldst" {% if selected_sort == 'aldst' %}selected{% endif %}>Sortera: Inkommen (äldst)</option>
+                <option value="prioritet" {% if selected_sort == 'prioritet' %}selected{% endif %}>Sortera: Prioritet</option>
+            </select>
+        </div>
+    </div>
+</form>
+
+<div class="inbox-card">
+    <div class="card-header">
+        <p class="result-count">Resultat ({{ remisser|length }})</p>
+    </div>
+
+    {% if remisser %}
+    <table class="inbox-table">
+        <thead>
+            <tr>
+                <th>Inkommen</th>
+                <th>Patient</th>
+                <th>Avsändare</th>
+                <th>Mottagargrupp</th>
+                <th>Handläggare</th>
+                <th>Prioritet</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in remisser %}
+            <tr style="cursor: pointer;" onclick="window.location='{% url 'referral_detail' r.id %}?from=inbox'">
+                <td class="cell-date">{{ r.sorteringstid|date:"Y-m-d H:i" }}</td>
+                <td>
+                    <div class="cell-primary">{{ r.patient.fornamn }} {{ r.patient.efternamn }}</div>
+                    <div class="cell-muted">{{ r.patient.personnummer }}</div>
+                </td>
+                <td>
+                    {% if r.avsandare %}
+                        <div class="cell-primary">{{ r.avsandare.get_full_name|default:r.avsandare.personnummer }}</div>
+                        {% if r.avsandare_grupp %}
+                            <div class="cell-muted">{{ r.avsandare_grupp.namn|default:r.avsandare_grupp }}</div>
+                        {% endif %}
+                    {% elif r.fran_patient %}
+                        <span class="cell-muted">Patient</span>
+                    {% else %}
+                        <span class="cell-muted">—</span>
+                    {% endif %}
+                </td>
+                <td>{{ r.mottagare_grupp.namn|default:r.mottagare_grupp|default:"—" }}</td>
+                <td>
+                    {% if r.handlaggare %}
+                        {{ r.handlaggare.get_full_name|default:r.handlaggare.personnummer }}
+                    {% else %}
+                        <span class="cell-muted">Ej tilldelad</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if r.prioritet %}
+                        <span class="badge">{{ r.get_prioritet_display|default:r.prioritet }}</span>
+                    {% else %}
+                        <span class="cell-muted">—</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <span class="badge badge-status">{{ r.get_status_display|default:r.status }}</span>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">
+        <div class="empty-icon-circle">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline>
+                <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>
+            </svg>
+        </div>
+        <p class="empty-title">Inkorgen är tom</p>
+        <p class="empty-subtitle">Det finns inga remisser i den här kategorin just nu.</p>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+    function setTab(tab) {
+        document.getElementById('tab-input').value = tab;
+        document.getElementById('inbox-filter-form').submit();
+    }
+</script>
 {% endblock %}

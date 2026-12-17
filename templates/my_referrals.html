@@ -1,6 +1,283 @@
 {% extends 'base.html' %}
 
 {% block content %}
-    <h1>Mina remisser</h1>
-    <p>Här kan du se dina remisser.</p>
+<style>
+    .myref-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 24px;
+        margin-bottom: 20px;
+    }
+    .overview-title {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #64748b;
+        margin: 0 0 4px 0;
+    }
+    .welcome-message {
+        font-size: 24px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0 0 4px 0;
+    }
+    .myref-subtitle {
+        font-size: 13px;
+        color: #64748b;
+        margin: 0;
+    }
+    .btn-create {
+        background-color: #2563eb;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 10px 18px;
+        border-radius: 8px;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: background-color 0.15s ease;
+    }
+    .btn-create:hover {
+        background-color: #1d4ed8;
+    }
+
+    .controls-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+    }
+    .tabs-bar {
+        display: inline-flex;
+        align-items: center;
+        background-color: #f1f5f9;
+        border-radius: 10px;
+        padding: 4px;
+        gap: 2px;
+    }
+    .tab-btn {
+        border: none;
+        background: transparent;
+        color: #475569;
+        font-size: 14px;
+        font-weight: 500;
+        padding: 6px 14px;
+        border-radius: 7px;
+        cursor: pointer;
+        font-family: inherit;
+    }
+    .tab-btn.active {
+        background-color: #ffffff;
+        color: #0f172a;
+        font-weight: 600;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+
+    .search-input-box {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 8px 12px;
+        min-width: 260px;
+        max-width: 340px;
+        flex: 1;
+    }
+    .search-input-box:focus-within {
+        border-color: #2563eb;
+    }
+    .search-input-box input {
+        border: none;
+        outline: none;
+        width: 100%;
+        font-size: 14px;
+        color: #1e293b;
+        font-family: inherit;
+    }
+    .search-input-box input::placeholder {
+        color: #94a3b8;
+    }
+
+    .list-card {
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        overflow-x: auto;
+    }
+    .myref-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+    }
+    .myref-table th {
+        font-size: 13px;
+        font-weight: 500;
+        color: #64748b;
+        padding: 13px 20px;
+        border-bottom: 1px solid #e2e8f0;
+        white-space: nowrap;
+    }
+    .myref-table td {
+        padding: 15px 20px;
+        font-size: 14px;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+    }
+    .myref-table tr:last-child td {
+        border-bottom: none;
+    }
+    .clickable-row {
+        cursor: pointer;
+        transition: background-color 0.12s ease;
+    }
+    .clickable-row:hover {
+        background-color: #f8fafc;
+    }
+
+    .ref-link {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 13px;
+        color: #2563eb;
+        text-decoration: none;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+    .ref-link:hover {
+        text-decoration: underline;
+    }
+    .cell-primary {
+        font-weight: 600;
+        color: #0f172a;
+    }
+    .cell-muted {
+        font-size: 12px;
+        color: #64748b;
+        margin-top: 2px;
+    }
+    .cell-date {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 13px;
+        color: #334155;
+        white-space: nowrap;
+    }
+    .badge-status {
+        display: inline-block;
+        background-color: #eff6ff;
+        color: #1d4ed8;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        white-space: nowrap;
+    }
+    .badge-status.utkast {
+        background-color: #f1f5f9;
+        color: #475569;
+    }
+    .badge-status.besvarad {
+        background-color: #ecfdf5;
+        color: #047857;
+    }
+    .badge-status.avvisad {
+        background-color: #fef2f2;
+        color: #b91c1c;
+    }
+
+    .empty-state {
+        text-align: center;
+        padding: 56px 24px;
+        color: #64748b;
+    }
+    .empty-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: #0f172a;
+        margin: 0 0 6px 0;
+    }
+</style>
+
+<div class="myref-header">
+    <div>
+        <p class="overview-title">Remisser</p>
+        <h1 class="welcome-message">Mina remisser</h1>
+        <p class="myref-subtitle">Utkast och skickade remisser som du själv har skapat.</p>
+    </div>
+    <a href="{% url 'create_referral' %}" class="btn-create">+ Skapa remiss</a>
+</div>
+
+<form method="get" id="myref-filter-form" class="controls-row">
+    <input type="hidden" name="tab" id="myref-tab-input" value="{{ active_tab }}">
+
+    <div class="tabs-bar" role="tablist">
+        <button type="button" class="tab-btn {% if active_tab == 'alla' %}active{% endif %}" onclick="setMyRefTab('alla')">Alla</button>
+        <button type="button" class="tab-btn {% if active_tab == 'utkast' %}active{% endif %}" onclick="setMyRefTab('utkast')">Utkast</button>
+        <button type="button" class="tab-btn {% if active_tab == 'skickade' %}active{% endif %}" onclick="setMyRefTab('skickade')">Skickade</button>
+        <button type="button" class="tab-btn {% if active_tab == 'besvarade' %}active{% endif %}" onclick="setMyRefTab('besvarade')">Besvarade</button>
+    </div>
+
+    <div class="search-input-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="text" name="q" value="{{ query }}" placeholder="Sök patient, personnr eller anledning...">
+    </div>
+</form>
+
+<div class="list-card">
+    {% if remisser %}
+    <table class="myref-table">
+        <thead>
+            <tr>
+                <th>Referens</th>
+                <th>Patient</th>
+                <th>Mottagargrupp</th>
+                <th>Remisstyp</th>
+                <th>Status</th>
+                <th>Datum</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in remisser %}
+            <tr class="clickable-row" onclick="window.location='{% url 'referral_detail' r.id %}'">
+                <td>
+                    <a href="{% url 'referral_detail' r.id %}" class="ref-link" onclick="event.stopPropagation();">
+                        {{ r.ref_nummer }}
+                    </a>
+                </td>
+                <td>
+                    <div class="cell-primary">{{ r.patient.fornamn }} {{ r.patient.efternamn }}</div>
+                    <div class="cell-muted">{{ r.patient.personnummer }}</div>
+                </td>
+                <td>{{ r.mottagare_grupp|default:"—" }}</td>
+                <td>{{ r.get_remisstyp_display|default:r.remisstyp|default:"—" }}</td>
+                <td>
+                    <span class="badge-status {{ r.status }}">{{ r.get_status_display|default:r.status }}</span>
+                </td>
+                <td class="cell-date">{{ r.skickad|default:r.skapad|date:"Y-m-d H:i" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">
+        <p class="empty-title">Inga remisser ännu</p>
+        <p style="margin: 0;">Remisser du sparar som utkast eller skickar dyker upp här.</p>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+    function setMyRefTab(tab) {
+        document.getElementById('myref-tab-input').value = tab;
+        document.getElementById('myref-filter-form').submit();
+    }
+</script>
 {% endblock %}
