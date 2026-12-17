@@ -278,7 +278,7 @@
                 {% if mallar %}
                 <div class="field-group col-span-2">
                     <label for="id_mall">Remissmall (valfritt)</label>
-                    <select id="id_mall" name="mall" class="field-select">
+                    <select id="id_mall" name="mall" class="field-select" onchange="renderMallFalt()">
                         <option value="">Ingen mall</option>
                         {% for m in mallar %}
                             <option value="{{ m.id }}" {% if form_data.mall == m.id|stringformat:"s" %}selected{% endif %}>
@@ -286,6 +286,7 @@
                             </option>
                         {% endfor %}
                     </select>
+                    <p class="field-helper">Välj en mall för att få mallens frågor nedan.</p>
                 </div>
                 {% endif %}
 
@@ -297,6 +298,12 @@
                 <div class="field-group col-span-2">
                     <label for="id_symtombeskrivning">Anamnes och symtombeskrivning</label>
                     <textarea id="id_symtombeskrivning" name="symtombeskrivning" rows="5" class="field-textarea">{{ form_data.symtombeskrivning|default:'' }}</textarea>
+                </div>
+
+                <!-- Mallens egna frågor renderas hit när en mall väljs -->
+                <div class="field-group col-span-2" id="mall-falt-wrapper" style="display:none;">
+                    <label id="mall-falt-rubrik" style="margin-bottom: 12px;">Mallens frågor</label>
+                    <div id="mall-falt" style="display: grid; gap: 16px;"></div>
                 </div>
             </div>
         </div>
@@ -322,6 +329,9 @@
     </form>
 </div>
 
+{{ mallar_falt|json_script:"mallar-falt-data" }}
+{{ mall_svar|json_script:"mall-svar-data" }}
+
 <script>
     const pnrField = document.getElementById('id_personnummer');
     if (pnrField) {
@@ -332,5 +342,58 @@
                 : digits;
         });
     }
+
+    // --- Mallens frågor: byts ut beroende på vald mall ---
+    const MALLAR_FALT = JSON.parse(document.getElementById('mallar-falt-data').textContent || '{}');
+    const MALL_SVAR = JSON.parse(document.getElementById('mall-svar-data').textContent || '{}');
+
+    function skapaFaltInput(f, varde) {
+        const namn = 'mf_' + f.namn;
+        const typ = f.typ || 'text';
+        const req = f.obligatorisk ? ' required' : '';
+        if (typ === 'lang_text') {
+            return `<textarea name="${namn}" rows="3" class="field-textarea"${req}>${varde || ''}</textarea>`;
+        }
+        if (typ === 'val') {
+            const opts = (f.alternativ || []).map(a =>
+                `<option value="${a}"${varde === a ? ' selected' : ''}>${a}</option>`).join('');
+            return `<select name="${namn}" class="field-select"${req}><option value="">–</option>${opts}</select>`;
+        }
+        if (typ === 'kryssruta') {
+            const checked = varde ? ' checked' : '';
+            return `<input type="checkbox" name="${namn}" value="1"${checked} style="width:auto;">`;
+        }
+        if (typ === 'datum') {
+            return `<input type="date" name="${namn}" class="field-input" value="${varde || ''}"${req}>`;
+        }
+        return `<input type="text" name="${namn}" class="field-input" value="${varde || ''}"${req}>`;
+    }
+
+    function renderMallFalt() {
+        const mallSelect = document.getElementById('id_mall');
+        const wrapper = document.getElementById('mall-falt-wrapper');
+        const container = document.getElementById('mall-falt');
+        if (!mallSelect || !wrapper || !container) return;
+
+        const falt = MALLAR_FALT[mallSelect.value] || [];
+        container.innerHTML = '';
+        if (!falt.length) {
+            wrapper.style.display = 'none';
+            return;
+        }
+        wrapper.style.display = 'block';
+        falt.forEach(f => {
+            if (!f || !f.namn) return;
+            const varde = MALL_SVAR[f.namn];
+            const label = (f.etikett || f.namn) + (f.obligatorisk ? ' *' : '');
+            const group = document.createElement('div');
+            group.className = 'field-group';
+            group.innerHTML = `<label>${label}</label>${skapaFaltInput(f, varde)}`;
+            container.appendChild(group);
+        });
+    }
+
+    // Rita upp direkt om en mall redan är vald (t.ex. efter ett valideringsfel)
+    renderMallFalt();
 </script>
 {% endblock %}

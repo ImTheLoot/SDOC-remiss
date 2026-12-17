@@ -106,7 +106,7 @@
 
     <p class="overview-title">Översikt</p>
  
-    <h1 class="welcome-message">Välkommen, {{ request.user.first_name|default:request.user.username }}!</h1>
+    <h1 class="welcome-message">Välkommen, {{ request.user.first_name|default:request.user.personnummer }}!</h1>
   
     <div class="sender-section">
         <p>Avsändare</p>
@@ -137,6 +137,18 @@
     </div>
     <div class="card-longer">
         <p class="card-label">Mina remisser per status</p>
+        {% if mina_per_status %}
+        <div style="width: 100%; margin-top: 12px;">
+            {% for label, antal in mina_per_status %}
+            <div style="display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px;">
+                <span style="color: #475569; font-weight: 500;">{{ label }}</span>
+                <span style="color: #0f172a; font-weight: 700;">{{ antal }}</span>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="color: #94a3b8; font-size: 13px; margin-top: 12px;">Du har inte skickat några remisser än.</p>
+        {% endif %}
     </div>
     <a href="{% url 'create_referral' %}" class="card-create-referral">Skapa ny remiss</a>    
 

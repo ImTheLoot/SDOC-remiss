@@ -71,11 +71,39 @@ def redirect_user(request):
 #gemensam översiktssida för både admin och vanlig användare
 @login_required
 def overview(request):
-    if is_personal(request.user):
-        base = 'base.html'
-    else:
-        base = 'user_base.html'
-    return render(request, 'overview.html', {'base_template': base})
+    user = request.user
+    personal = is_personal(user)
+    ctx = {'base_template': 'base.html' if personal else 'user_base.html'}
+
+    if personal:
+        # Egna remisser (som avsändare)
+        egna = Remiss.objects.filter(avsandare=user)
+        ctx['drafts_count'] = egna.filter(status=S.UTKAST).count()
+
+        # Inkorg: remisser man är mottagare för (samma regler som inbox-vyn)
+        mottagna = Remiss.objects.exclude(status=S.UTKAST).filter(mottagare_grupp__isnull=False)
+        if not user.is_superuser:
+            mottagna = mottagna.filter(
+                Q(handlaggare=user)
+                | Q(mottagare_grupp__omdirigera_till=user)
+                | Q(mottagare_grupp__medlemmar=user)
+            ).distinct()
+        ctx['inbox_count'] = mottagna.filter(
+            status__in=[S.SKICKAD, S.LEVERERAD, S.OPPNAD, S.KOMPLETTERING]
+        ).count()
+        ctx['waiting_count'] = mottagna.filter(status=S.VANTELISTA).count()
+
+        # Mina remisser per status (bara statusar som faktiskt förekommer)
+        ctx['mina_per_status'] = [
+            (label, egna.filter(status=value).count())
+            for value, label in Remiss.Status.choices
+            if egna.filter(status=value).exists()
+        ]
+    elif user.ar_patient:
+        # Patient: räkna de egna remisserna
+        ctx['drafts_count'] = patientens_remisser(user).count()
+
+    return render(request, 'overview.html', ctx)
 
 #personalsidor (läkare, sjuksköterskor m.fl.)
 @login_required
@@ -92,14 +120,24 @@ def create_referral(request):
     remisstyper = Remiss._meta.get_field('remisstyp').choices
     prioriteter = Remiss._meta.get_field('prioritet').choices
 
+    # Varje malls frågor (falt) som en {mall_id: [fält...]}-karta, så att sidan
+    # kan rita upp rätt frågor när man väljer en mall.
+    mallar_falt = {str(m.id): m.falt for m in mallar}
+
     context = {
         'organisationer': organisationer,
         'grupper': grupper,
         'egna_grupper': egna_grupper,
         'mallar': mallar,
+        'mallar_falt': mallar_falt,
         'remisstyper': remisstyper,
         'prioriteter': prioriteter,
         'form_data': request.POST if request.method == 'POST' else {},
+        # Inskickade mallsvar, så fälten kan återfyllas om formuläret laddas om
+        'mall_svar': (
+            {k[3:]: v for k, v in request.POST.items() if k.startswith('mf_')}
+            if request.method == 'POST' else {}
+        ),
     }
 
     if request.method == 'POST':
@@ -175,6 +213,21 @@ def create_referral(request):
             'symtombeskrivning': symtombeskrivning,
             'mall': mall,
         }
+
+        # Svaren på mallens frågor samlas i mall_data (nyckel = fältets 'namn').
+        if mall:
+            mall_data = {}
+            for f in mall.falt:
+                namn = f.get('namn')
+                if not namn:
+                    continue
+                if f.get('typ') == 'kryssruta':
+                    mall_data[namn] = bool(request.POST.get(f'mf_{namn}'))
+                else:
+                    varde = request.POST.get(f'mf_{namn}', '').strip()
+                    if varde:
+                        mall_data[namn] = varde
+            falt['mall_data'] = mall_data
 
         try:
             if action == 'draft':
@@ -285,10 +338,17 @@ def _hamta_remiss_detaljer(request, remiss_id):
 
     mall_data = remiss.mall_data if isinstance(remiss.mall_data, dict) else {}
     tidigare_atgarder = mall_data.get('tidigare_atgarder') or ''
+    # Översätt fältnycklarna till mallens etiketter (frågetexter) när det går.
+    etiketter = {}
+    if remiss.mall_id:
+        etiketter = {
+            f.get('namn'): f.get('etikett') or f.get('namn')
+            for f in remiss.mall.falt if isinstance(f, dict) and f.get('namn')
+        }
     strukturerade_falt = [
-        (k, v)
+        (etiketter.get(k, k), v)
         for k, v in mall_data.items()
-        if k != 'tidigare_atgarder' and v not in (None, '')
+        if k != 'tidigare_atgarder' and v not in (None, '', False)
     ]
 
     aktiviteter = (
