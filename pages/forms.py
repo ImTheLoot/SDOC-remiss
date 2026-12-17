@@ -1,8 +1,10 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from django.utils.text import slugify
 
 from accounts.models import Grupp, Organisation, User
 from accounts.personnummer import normalisera
+from referrals.models import Remissmall
 
 
 class PatientremissForm(forms.Form):
@@ -183,3 +185,76 @@ class GruppForm(forms.ModelForm):
             grupp.save()
             self.save_m2m()
         return grupp
+
+
+class RemissmallForm(forms.ModelForm):
+    """Admin skapar en remissmall. Frågor anges som en rad per fält i en textruta.
+
+    Syntax: "Etikett" ger ett textfält, "Etikett*" ett obligatoriskt textfält.
+    """
+
+    falt_text = forms.CharField(
+        label="Frågor (ett fält per rad)",
+        help_text="En etikett per rad. Lägg till * sist för obligatoriskt fält, t.ex. \"Rökare?*\".",
+        widget=forms.Textarea(attrs={"rows": 5}),
+        required=False,
+    )
+
+    class Meta:
+        model = Remissmall
+        fields = ["namn", "remisstyp", "beskrivning", "ar_aktiv"]
+        labels = {
+            "namn": "Namn",
+            "remisstyp": "Remisstyp",
+            "beskrivning": "Beskrivning",
+            "ar_aktiv": "Aktiv (går att välja)",
+        }
+        widgets = {"beskrivning": forms.Textarea(attrs={"rows": 2})}
+
+    def __init__(self, *args, organisation=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.organisation = organisation
+        self.fields["ar_aktiv"].initial = True
+
+    def clean_namn(self):
+        namn = self.cleaned_data["namn"].strip()
+        if not namn:
+            raise ValidationError("Namn krävs.")
+        finns = Remissmall.objects.filter(organisation=self.organisation, namn=namn)
+        if self.instance.pk:
+            finns = finns.exclude(pk=self.instance.pk)
+        if finns.exists():
+            raise ValidationError("Det finns redan en mall med det namnet i er organisation.")
+        return namn
+
+    def _bygg_falt(self):
+        """Textrutan -> lista med fält-dictar, kompatibla med remisstemplates.services."""
+        falt = []
+        anvanda = set()
+        for rad in self.cleaned_data.get("falt_text", "").splitlines():
+            etikett = rad.strip()
+            if not etikett:
+                continue
+            obligatorisk = etikett.endswith("*")
+            etikett = etikett.rstrip("*").strip()
+            if not etikett:
+                continue
+            namn = slugify(etikett).replace("-", "_") or f"falt{len(falt) + 1}"
+            urspr = namn
+            i = 2
+            while namn in anvanda:  # garantera unika nycklar
+                namn = f"{urspr}_{i}"
+                i += 1
+            anvanda.add(namn)
+            falt.append({"namn": namn, "etikett": etikett, "typ": "text",
+                         "obligatorisk": obligatorisk})
+        return falt
+
+    def save(self, commit=True):
+        mall = super().save(commit=False)
+        if self.organisation is not None:
+            mall.organisation = self.organisation
+        mall.falt = self._bygg_falt()
+        if commit:
+            mall.save()
+        return mall

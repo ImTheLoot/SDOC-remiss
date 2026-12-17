@@ -16,21 +16,36 @@ from django.utils import timezone
 from accounts.models import Grupp
 from audit.logg import logga
 from audit.models import Aktivitet
-from referrals.models import Patient, Remiss
+from referrals.models import Patient, Remiss, Remissmall
 from referrals.queries import patientens_remisser
 from referrals.services import (
     EjBehorig,
     OgiltigStatus,
     S,
+    ar_avsandare,
     ar_mottagare,
+    avvisa,
+    begar_komplettering,
+    besvara,
+    komplettera,
     oppna,
+    satt_pa_vantelista,
+    satt_prioritet,
     skicka_patientremiss,
     skicka_remiss,
     skicka_utkast,
     spara_utkast,
+    tilldela,
 )
 
-from .forms import GruppForm, PatientremissForm, RedigeraAnvandareForm, SkapaAnvandareForm
+from accounts.personnummer import normalisera
+from .forms import (
+    GruppForm,
+    PatientremissForm,
+    RedigeraAnvandareForm,
+    RemissmallForm,
+    SkapaAnvandareForm,
+)
 
 User = get_user_model()
 
@@ -285,6 +300,23 @@ def _hamta_remiss_detaljer(request, remiss_id):
     avsandare_org = getattr(remiss.avsandare_grupp, 'organisation', None) if remiss.avsandare_grupp else None
     mottagare_org = getattr(remiss.mottagare_grupp, 'organisation', None) if remiss.mottagare_grupp else None
 
+    # Svar (bedömning, komplettering, avvisning) i kronologisk ordning
+    svar_lista = (
+        remiss.svar.select_related('forfattare').order_by('skapad')
+    )
+
+    # Vad den inloggade får göra med remissen just nu (speglar reglerna i services)
+    mottagare = ar_mottagare(remiss, request.user)
+    avsandare = ar_avsandare(remiss, request.user)
+    status = remiss.status
+    kan_tilldela_satt = {S.LEVERERAD, S.OPPNAD, S.KOMPLETTERING, S.VANTELISTA}
+    kan_svara_satt = {S.OPPNAD, S.VANTELISTA}
+
+    handlaggar_alternativ = (
+        remiss.mottagare_grupp.medlemmar.filter(is_active=True).order_by('first_name', 'last_name')
+        if remiss.mottagare_grupp_id else User.objects.none()
+    )
+
     return {
         'remiss': remiss,
         'ref_nummer': _remissnummer(remiss),
@@ -294,15 +326,76 @@ def _hamta_remiss_detaljer(request, remiss_id):
         'tidigare_atgarder': tidigare_atgarder,
         'strukturerade_falt': strukturerade_falt,
         'aktiviteter': aktiviteter,
-        'kan_skicka_utkast': remiss.status == S.UTKAST and remiss.avsandare_id == request.user.pk,
+        'svar_lista': svar_lista,
+        'kan_skicka_utkast': status == S.UTKAST and remiss.avsandare_id == request.user.pk,
+        # Handläggning (mottagarens åtgärder)
+        'ar_mottagare': mottagare,
+        'handlaggar_alternativ': handlaggar_alternativ,
+        'prioritet_val': Remiss.Prioritet.choices,
+        'kan_tilldela': mottagare and status in kan_tilldela_satt,
+        'kan_prioritera': mottagare and status in kan_tilldela_satt,
+        'kan_vantelista': mottagare and status == S.OPPNAD,
+        'kan_svara': mottagare and status in kan_svara_satt,
+        'kan_komplettera': avsandare and status == S.KOMPLETTERING,
     }
 
 
 @login_required
 def referral_detail(request, remiss_id):
+    # Mottagaren som öppnar en levererad remiss markerar den som öppnad (loggas).
+    remiss = get_object_or_404(Remiss, pk=remiss_id)
+    if ar_mottagare(remiss, request.user) and remiss.status != S.UTKAST:
+        try:
+            oppna(remiss, request.user)
+        except (EjBehorig, OgiltigStatus):
+            pass
+
     ctx = _hamta_remiss_detaljer(request, remiss_id)
     ctx['back_url'] = reverse('inbox') if request.GET.get('from') == 'inbox' else reverse('my_referrals')
     return render(request, 'referral_detail.html', ctx)
+
+
+# Vilka åtgärder som finns och hur de anropas. text/handlaggare/prioritet läses
+# från POST beroende på åtgärd.
+@login_required
+def referral_action(request, remiss_id):
+    if request.method != 'POST':
+        return redirect('referral_detail', remiss_id=remiss_id)
+
+    remiss = get_object_or_404(Remiss, pk=remiss_id)
+    atgard = request.POST.get('atgard', '')
+    anvandare = request.user
+
+    try:
+        if atgard == 'ta_arendet':
+            tilldela(remiss, anvandare, anvandare)
+        elif atgard == 'tilldela':
+            hid = request.POST.get('handlaggare', '').strip()
+            ny = User.objects.filter(pk=int(hid)).first() if hid.isdigit() else None
+            tilldela(remiss, anvandare, ny)
+        elif atgard == 'prioritet':
+            satt_prioritet(remiss, anvandare, request.POST.get('prioritet', '').strip())
+        elif atgard == 'vantelista':
+            satt_pa_vantelista(remiss, anvandare, request.POST.get('text', ''))
+        elif atgard == 'besvara':
+            besvara(remiss, anvandare, request.POST.get('text', ''))
+        elif atgard == 'avvisa':
+            avvisa(remiss, anvandare, request.POST.get('text', ''))
+        elif atgard == 'begar_komplettering':
+            begar_komplettering(remiss, anvandare, request.POST.get('text', ''))
+        elif atgard == 'komplettera':
+            komplettera(remiss, anvandare, request.POST.get('text', ''))
+        else:
+            messages.error(request, 'Okänd åtgärd.')
+            return redirect('referral_detail', remiss_id=remiss_id)
+
+        messages.success(request, 'Åtgärden genomfördes.')
+        return redirect('referral_detail', remiss_id=remiss_id)
+    except (EjBehorig, OgiltigStatus, ValueError, ValidationError) as e:
+        ctx = _hamta_remiss_detaljer(request, remiss_id)
+        ctx['back_url'] = reverse('inbox') if request.GET.get('from') == 'inbox' else reverse('my_referrals')
+        ctx['action_error'] = str(e)
+        return render(request, 'referral_detail.html', ctx)
 
 @login_required
 def send_draft(request, remiss_id):
@@ -544,7 +637,35 @@ def inbox(request):
 @login_required
 @user_passes_test(is_personal, login_url='redirect_user')
 def waiting_list(request):
-    return render(request, 'waiting_list.html')
+    # Remisser som mottagaren har lagt på väntelista (patienten väntar på besök).
+    qs = (
+        Remiss.objects.select_related('patient', 'avsandare', 'avsandare_grupp',
+                                       'mottagare_grupp', 'handlaggare')
+        .filter(status=S.VANTELISTA)
+    )
+    # Samma åtkomstregler som inkorgen: bara remisser man är mottagare för.
+    if not request.user.is_superuser:
+        qs = qs.filter(
+            Q(handlaggare=request.user)
+            | Q(mottagare_grupp__omdirigera_till=request.user)
+            | Q(mottagare_grupp__medlemmar=request.user)
+        ).distinct()
+
+    qs = qs.annotate(
+        prio_order=Case(
+            When(prioritet='1', then=1),
+            When(prioritet='2', then=2),
+            When(prioritet='3', then=3),
+            default=4,
+            output_field=IntegerField(),
+        ),
+    ).order_by('prio_order', 'uppdaterad')  # högst prio först, sedan de som väntat längst
+
+    remisser = list(qs)
+    for r in remisser:
+        r.ref_nummer = _remissnummer(r)
+
+    return render(request, 'waiting_list.html', {'remisser': remisser})
 
 #adminsidor (organisationsadmin och superuser)
 def _users_sida(request, *, query='', skapa_form=None, oppna_modal=False,
@@ -761,7 +882,71 @@ def delete_group(request, group_id):
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')
 def referral_templates(request):
-    return render(request, 'referral_templates.html')
+    organisation = request.user.organisation
+
+    if request.method == 'POST':
+        if organisation is None:
+            messages.error(request, "Ditt konto saknar organisation och kan därför inte skapa mallar.")
+            return redirect('referral_templates')
+        form = RemissmallForm(request.POST, organisation=organisation)
+        if form.is_valid():
+            ny = form.save()
+            logga(
+                Aktivitet.Handelse.ANDRAD_AV_ADMIN,
+                anvandare=request.user,
+                beskrivning=f"Skapade remissmallen {ny.namn}",
+                organisation=organisation,
+                entitet=ny,
+            )
+            messages.success(request, f"Mallen \"{ny.namn}\" skapades.")
+            return redirect('referral_templates')
+        oppna_modal = True
+    else:
+        form = RemissmallForm(organisation=organisation)
+        oppna_modal = False
+
+    if organisation is not None:
+        mallar = Remissmall.objects.filter(organisation=organisation).order_by('namn')
+    else:
+        mallar = Remissmall.objects.all().order_by('organisation', 'namn')
+
+    return render(request, 'referral_templates.html', {
+        'mallar': mallar,
+        'skapa_form': form,
+        'oppna_modal': oppna_modal,
+        'kan_skapa': organisation is not None,
+    })
+
+
+@login_required
+@user_passes_test(is_admin, login_url='redirect_user')
+def delete_template(request, mall_id):
+    organisation = request.user.organisation
+    mall = get_object_or_404(Remissmall, id=mall_id, organisation=organisation)
+
+    if request.method != 'POST':
+        return redirect('referral_templates')
+
+    # Remisser pekar på mallen med PROTECT. En använd mall får inte raderas –
+    # inaktivera den i stället så den inte går att välja för nya remisser.
+    if Remiss.objects.filter(mall=mall).exists():
+        messages.error(
+            request,
+            f"Mallen \"{mall.namn}\" används av remisser och kan inte tas bort. "
+            "Inaktivera den i stället.",
+        )
+        return redirect('referral_templates')
+
+    namn = mall.namn
+    mall.delete()
+    logga(
+        Aktivitet.Handelse.ANDRAD_AV_ADMIN,
+        anvandare=request.user,
+        beskrivning=f"Tog bort remissmallen {namn}",
+        organisation=organisation,
+    )
+    messages.success(request, f"Mallen \"{namn}\" togs bort.")
+    return redirect('referral_templates')
 
 @login_required
 @user_passes_test(is_admin, login_url='redirect_user')

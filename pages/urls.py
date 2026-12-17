@@ -12,6 +12,7 @@ urlpatterns = [
     path('groups/<int:group_id>/edit/', views.edit_group, name='edit_group'),
     path('groups/<int:group_id>/delete/', views.delete_group, name='delete_group'),
     path('referral_templates/', views.referral_templates, name='referral_templates'),
+    path('referral_templates/<int:mall_id>/delete/', views.delete_template, name='delete_template'),
     path('activity/', views.activity, name='activity'),
     path('redirect/', views.redirect_user, name='redirect_user'),
     path('patient/ny_remiss/', views.patient_create_referral, name='patient_create_referral'),
@@ -23,5 +24,5 @@ urlpatterns = [
     path('referrals/<int:remiss_id>/', views.referral_detail, name='referral_detail'),
     path('referrals/<int:remiss_id>/pdf/', views.referral_pdf, name='referral_pdf'),
     path('referrals/<int:remiss_id>/send/', views.send_draft, name='send_draft'),
-    #path('referrals/<int:remiss_id>/action/', views.referral_action, name='referral_action'),
+    path('referrals/<int:remiss_id>/action/', views.referral_action, name='referral_action'),
 ]

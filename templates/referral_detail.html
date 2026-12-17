@@ -266,6 +266,52 @@
         margin-top: 4px;
         word-break: break-word;
     }
+    /* Handläggning + svar */
+    .handling-group { margin-bottom: 18px; }
+    .handling-group:last-child { margin-bottom: 0; }
+    .handling-label {
+        font-size: 12px; font-weight: 700; color: #475569;
+        text-transform: uppercase; letter-spacing: 0.03em; margin: 0 0 8px 0;
+    }
+    .handling-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .handling-select, .handling-textarea {
+        width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1;
+        border-radius: 8px; padding: 9px 12px; font-size: 14px;
+        color: #0f172a; font-family: inherit; background: #fff;
+    }
+    .handling-select { width: auto; flex: 1; min-width: 150px; }
+    .handling-textarea { resize: vertical; margin-bottom: 8px; }
+    .handling-select:focus, .handling-textarea:focus { outline: none; border-color: #2563eb; }
+    .btn-act {
+        border: none; border-radius: 8px; padding: 9px 16px; font-size: 14px;
+        font-weight: 600; cursor: pointer; font-family: inherit; white-space: nowrap;
+    }
+    .btn-act.primary { background: #2563eb; color: #fff; }
+    .btn-act.primary:hover { background: #1d4ed8; }
+    .btn-act.neutral { background: #fff; color: #1e293b; border: 1px solid #cbd5e1; }
+    .btn-act.neutral:hover { background: #f8fafc; }
+    .btn-act.danger { background: #fff; color: #dc2626; border: 1px solid #fca5a5; }
+    .btn-act.danger:hover { background: #fef2f2; }
+    .handling-divider { height: 1px; background: #e2e8f0; margin: 16px 0; border: none; }
+
+    .svar-item {
+        border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px;
+    }
+    .svar-item:last-child { margin-bottom: 0; }
+    .svar-head {
+        display: flex; justify-content: space-between; align-items: baseline;
+        gap: 12px; margin-bottom: 6px;
+    }
+    .svar-typ { font-size: 13px; font-weight: 700; color: #0f172a; }
+    .svar-typ.bedomning { color: #15803d; }
+    .svar-typ.avvisning { color: #dc2626; }
+    .svar-typ.begaran_komplettering { color: #b45309; }
+    .svar-meta { font-size: 12px; color: #94a3b8; }
+    .svar-text { font-size: 14px; color: #334155; white-space: pre-wrap; margin: 0; line-height: 1.5; }
+    .msg-success {
+        background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;
+        padding: 10px 14px; border-radius: 8px; font-size: 14px; margin-bottom: 16px;
+    }
 </style>
 
 <a href="{{ back_url }}" class="back-link">← Tillbaka</a>
@@ -273,6 +319,9 @@
 {% if action_error %}
     <div class="alert-error">{{ action_error }}</div>
 {% endif %}
+{% for message in messages %}
+    <div class="msg-success">{{ message }}</div>
+{% endfor %}
 
 <div class="detail-header">
     <div>
@@ -398,9 +447,128 @@
             </div>
             {% endif %}
         </div>
+
+        {% if svar_lista %}
+        <div class="detail-card">
+            <h2 class="card-title">Svar och dialog</h2>
+            {% for s in svar_lista %}
+            <div class="svar-item">
+                <div class="svar-head">
+                    <span class="svar-typ {{ s.typ }}">{{ s.get_typ_display }}</span>
+                    <span class="svar-meta">
+                        {{ s.forfattare.get_full_name|default:s.forfattare.personnummer }} · {{ s.skapad|date:"Y-m-d H:i" }}
+                    </span>
+                </div>
+                <p class="svar-text">{{ s.text }}</p>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
     </div>
 
     <div class="column-stack">
+        {% if kan_tilldela or kan_prioritera or kan_vantelista or kan_svara or kan_komplettera %}
+        <div class="detail-card">
+            <h2 class="card-title">Handläggning</h2>
+
+            {% if kan_tilldela %}
+            <div class="handling-group">
+                <p class="handling-label">Handläggare</p>
+                <form method="post" action="{% url 'referral_action' remiss.id %}" class="handling-row">
+                    {% csrf_token %}
+                    <input type="hidden" name="atgard" value="tilldela">
+                    <select name="handlaggare" class="handling-select">
+                        <option value="">Ej tilldelad</option>
+                        {% for m in handlaggar_alternativ %}
+                        <option value="{{ m.id }}" {% if remiss.handlaggare_id == m.id %}selected{% endif %}>
+                            {{ m.get_full_name|default:m.personnummer }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn-act neutral">Spara</button>
+                </form>
+                <form method="post" action="{% url 'referral_action' remiss.id %}" style="margin-top:8px;">
+                    {% csrf_token %}
+                    <input type="hidden" name="atgard" value="ta_arendet">
+                    <button type="submit" class="btn-act neutral">Ta ärendet själv</button>
+                </form>
+            </div>
+            {% endif %}
+
+            {% if kan_prioritera %}
+            <div class="handling-group">
+                <p class="handling-label">Prioritet</p>
+                <form method="post" action="{% url 'referral_action' remiss.id %}" class="handling-row">
+                    {% csrf_token %}
+                    <input type="hidden" name="atgard" value="prioritet">
+                    <select name="prioritet" class="handling-select">
+                        <option value="">Saknar prio</option>
+                        {% for val, label in prioritet_val %}
+                        <option value="{{ val }}" {% if remiss.prioritet == val %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn-act neutral">Sätt</button>
+                </form>
+            </div>
+            {% endif %}
+
+            {% if kan_vantelista %}
+            <div class="handling-group">
+                <p class="handling-label">Väntelista</p>
+                <form method="post" action="{% url 'referral_action' remiss.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="atgard" value="vantelista">
+                    <textarea name="text" rows="2" class="handling-textarea" placeholder="Valfri notering"></textarea>
+                    <button type="submit" class="btn-act neutral">Lägg på väntelista</button>
+                </form>
+            </div>
+            {% endif %}
+
+            {% if kan_svara %}
+            <hr class="handling-divider">
+            <div class="handling-group">
+                <p class="handling-label">Besvara remissen</p>
+                <form method="post" action="{% url 'referral_action' remiss.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="atgard" value="besvara">
+                    <textarea name="text" rows="4" class="handling-textarea" placeholder="Skriv din bedömning …" required></textarea>
+                    <button type="submit" class="btn-act primary">Skicka svar</button>
+                </form>
+            </div>
+            <div class="handling-group">
+                <p class="handling-label">Begär komplettering</p>
+                <form method="post" action="{% url 'referral_action' remiss.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="atgard" value="begar_komplettering">
+                    <textarea name="text" rows="2" class="handling-textarea" placeholder="Vad behöver kompletteras?" required></textarea>
+                    <button type="submit" class="btn-act neutral">Begär komplettering</button>
+                </form>
+            </div>
+            <div class="handling-group">
+                <p class="handling-label">Avvisa remissen</p>
+                <form method="post" action="{% url 'referral_action' remiss.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="atgard" value="avvisa">
+                    <textarea name="text" rows="2" class="handling-textarea" placeholder="Motivering till avvisning" required></textarea>
+                    <button type="submit" class="btn-act danger">Avvisa</button>
+                </form>
+            </div>
+            {% endif %}
+
+            {% if kan_komplettera %}
+            <div class="handling-group">
+                <p class="handling-label">Skicka komplettering</p>
+                <form method="post" action="{% url 'referral_action' remiss.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="atgard" value="komplettera">
+                    <textarea name="text" rows="4" class="handling-textarea" placeholder="Kompletterande uppgifter …" required></textarea>
+                    <button type="submit" class="btn-act primary">Skicka komplettering</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+
         <div class="detail-card">
             <h2 class="card-title">Routning</h2>
             <div class="routing-item">

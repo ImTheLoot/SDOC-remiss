@@ -1,6 +1,96 @@
 {% extends 'base.html' %}
 
 {% block content %}
-    <h1>Väntelista</h1>
-    <p>Här kan du se dina väntande remisser.</p>
+<style>
+    .wl-header { margin-bottom: 20px; }
+    .overview-title {
+        font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
+        text-transform: uppercase; color: #64748b; margin: 0 0 4px 0;
+    }
+    .welcome-message {
+        font-size: 24px; font-weight: 700; color: #0f172a; margin: 0 0 6px 0;
+    }
+    .wl-subtitle { font-size: 13px; color: #64748b; margin: 0; }
+
+    .wl-card {
+        background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03); overflow-x: auto;
+    }
+    .wl-table { width: 100%; border-collapse: collapse; text-align: left; }
+    .wl-table th {
+        font-size: 13px; font-weight: 500; color: #64748b; padding: 14px 20px;
+        border-bottom: 1px solid #e2e8f0; white-space: nowrap;
+    }
+    .wl-table td {
+        padding: 16px 20px; font-size: 14px; border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+    }
+    .wl-table tr:last-child td { border-bottom: none; }
+    .wl-table tbody tr:hover { background-color: #f8fafc; cursor: pointer; }
+    .cell-primary { font-weight: 600; color: #1e293b; }
+    .cell-muted { color: #64748b; }
+    .cell-date { color: #475569; white-space: nowrap; }
+
+    .badge {
+        display: inline-block; background-color: #f1f5f9; color: #334155;
+        font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+    }
+    .badge.prio-1 { background-color: #fee2e2; color: #b91c1c; }
+    .badge.prio-2 { background-color: #fef3c7; color: #b45309; }
+    .badge.prio-3 { background-color: #e0f2fe; color: #0369a1; }
+
+    .wl-empty {
+        text-align: center; padding: 48px 24px; color: #64748b; font-size: 14px;
+    }
+</style>
+
+<div class="wl-header">
+    <p class="overview-title">Personal</p>
+    <h1 class="welcome-message">Väntelista</h1>
+    <p class="wl-subtitle">Patienter som väntar på besök. Öppna en remiss för att besvara den när patienten har setts.</p>
+</div>
+
+<div class="wl-card">
+    <table class="wl-table">
+        <thead>
+            <tr>
+                <th>Prioritet</th>
+                <th>Patient</th>
+                <th>Mottagargrupp</th>
+                <th>Handläggare</th>
+                <th>På väntelista sedan</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in remisser %}
+            <tr onclick="window.location='{% url 'referral_detail' r.id %}'">
+                <td>
+                    {% if r.prioritet %}
+                        <span class="badge prio-{{ r.prioritet }}">{{ r.get_prioritet_display|default:r.prioritet }}</span>
+                    {% else %}
+                        <span class="cell-muted">—</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <div class="cell-primary">{{ r.patient.fornamn }} {{ r.patient.efternamn }}</div>
+                    <div class="cell-muted">{{ r.patient.personnummer }}</div>
+                </td>
+                <td>{{ r.mottagare_grupp.namn|default:r.mottagare_grupp|default:"—" }}</td>
+                <td>
+                    {% if r.handlaggare %}
+                        {{ r.handlaggare.get_full_name|default:r.handlaggare.personnummer }}
+                    {% else %}
+                        <span class="cell-muted">Ej tilldelad</span>
+                    {% endif %}
+                </td>
+                <td class="cell-date">{{ r.uppdaterad|date:"Y-m-d H:i" }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="5" class="wl-empty">Inga remisser på väntelistan just nu.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
 {% endblock %}
