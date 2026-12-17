@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils.text import slugify
 
 from accounts.models import Grupp, Organisation, User
-from accounts.personnummer import normalisera
+from accounts.personnummer import fodelsedatum, normalisera
 from referrals.models import Patient, Remissmall
 
 
@@ -274,6 +274,8 @@ class RegistreringForm(forms.Form):
 
     def clean_personnummer(self):
         pnr = normalisera(self.cleaned_data["personnummer"])  # kastar fel vid fel format
+        # Kontrollera att siffrorna bildar ett giltigt datum (annars kraschar save()).
+        fodelsedatum(pnr)
         if User.objects.filter(personnummer=pnr).exists():
             raise ValidationError("Det finns redan ett konto med det personnumret.")
         return pnr
