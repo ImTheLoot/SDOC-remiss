@@ -18,33 +18,9 @@ from referrals.services import oppna, skicka_patientremiss
 
 from datetime import date, timedelta
 from django.core.exceptions import ValidationError
-<<<<<<< Updated upstream
 from referrals.models import Patient, Remiss
 from referrals.services import EjBehorig, OgiltigStatus, skicka_remiss, spara_utkast
-from accounts.personnummer import normalisera
 
-=======
-from referrals.models import Patient, Remiss, Svar
-from referrals.services import (
-    Aktivitet,
-    EjBehorig,
-    OgiltigStatus,
-    S,
-    ar_mottagare,
-    avvisa,
-    begar_komplettering,
-    besvara,
-    komplettera,
-    oppna,
-    satt_pa_vantelista,
-    satt_prioritet,
-    skicka_remiss,
-    skicka_utkast,
-    spara_utkast,
-    tilldela,
-    uppdatera_utkast,
-)
->>>>>>> Stashed changes
 from datetime import timedelta
 from django.utils import timezone
 
