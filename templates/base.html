@@ -45,10 +45,24 @@
             font-size: 18px;
             font-weight: bold;
         }
-        .user-badge {
+        .user-menu {
+            position: relative;
+        }
+        .user-menu-trigger {
             display: flex;
             align-items: center;
             gap: 10px;
+            background: none;
+            border: 1px solid transparent;
+            border-radius: 999px;
+            padding: 4px 10px 4px 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 14px;
+            color: #1e293b;
+        }
+        .user-menu-trigger:hover {
+            background-color: #eef2f7;
         }
         .user-icon {
             width: 30px;
@@ -59,6 +73,62 @@
             justify-content: center;
             align-items: center;
             color: white;
+            flex-shrink: 0;
+        }
+        .user-menu-chevron {
+            transition: transform 0.15s ease;
+            color: #64748b;
+        }
+        .user-menu.open .user-menu-chevron {
+            transform: rotate(180deg);
+        }
+        .user-menu-dropdown {
+            display: none;
+            position: absolute;
+            top: calc(100% + 8px);
+            right: 0;
+            min-width: 220px;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12);
+            overflow: hidden;
+            z-index: 1000;
+        }
+        .user-menu.open .user-menu-dropdown {
+            display: block;
+        }
+        .user-menu-info {
+            padding: 14px 16px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+        .user-menu-name {
+            font-size: 14px;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .user-menu-role {
+            font-size: 12px;
+            color: #64748b;
+            margin-top: 2px;
+        }
+        .user-menu-logout {
+            width: 100%;
+            text-align: left;
+            background: none;
+            border: none;
+            padding: 12px 16px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #dc2626;
+            cursor: pointer;
+            font-family: inherit;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .user-menu-logout:hover {
+            background-color: #fef2f2;
         }
         .content {
             flex: 1;
@@ -85,26 +155,48 @@
 
 
 
-        <form method="post" action="{% url 'logout' %}" style="margin-top: 20px;">
-            {% csrf_token %}
-            <button type="submit" style="background: none; border: none; color: #cbd5e1; font-size: 16px; padding: 10px 0; cursor: pointer; font-family: inherit;">
-                Logga ut
-            </button>
-        </form>
     </nav>
 
     <div class="main-wrapper">
         <header class="topbar">
             <span class="topbar-text">{% block topbar_text %}SDOC Remissportal{% endblock %}</span>
 
-            <div class="user-badge">
-                <div class="user-icon">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                        <circle cx="12" cy="7" r="4"></circle>
+            <div class="user-menu" id="userMenu">
+                <button type="button" class="user-menu-trigger" onclick="toggleUserMenu()" aria-haspopup="true">
+                    <span class="user-icon">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                            <circle cx="12" cy="7" r="4"></circle>
+                        </svg>
+                    </span>
+                    <span>{{ request.user.get_full_name|default:request.user.personnummer }}</span>
+                    <svg class="user-menu-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 12 15 18 9"></polyline>
                     </svg>
+                </button>
+                <div class="user-menu-dropdown">
+                    <div class="user-menu-info">
+                        <div class="user-menu-name">{{ request.user.get_full_name|default:request.user.personnummer }}</div>
+                        <div class="user-menu-role">
+                            {% if request.user.is_superuser %}IT-administratör
+                            {% elif request.user.ar_organisationsadmin %}Organisationsadmin
+                            {% elif request.user.ar_patient %}Patient
+                            {% elif request.user.yrkesroll %}{{ request.user.get_yrkesroll_display }}
+                            {% else %}Användare{% endif %}
+                        </div>
+                    </div>
+                    <form method="post" action="{% url 'logout' %}">
+                        {% csrf_token %}
+                        <button type="submit" class="user-menu-logout">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                                <polyline points="16 17 21 12 16 7"></polyline>
+                                <line x1="21" y1="12" x2="9" y2="12"></line>
+                            </svg>
+                            Logga ut
+                        </button>
+                    </form>
                 </div>
-                <span>{{ request.user.get_full_name|default:request.user.username }}</span>
             </div>
         </header>
 
@@ -113,6 +205,26 @@
             {% endblock %}
         </main>
     </div>
+
+    <script>
+        function toggleUserMenu() {
+            document.getElementById('userMenu').classList.toggle('open');
+        }
+        // Stäng menyn när man klickar utanför
+        document.addEventListener('click', function (e) {
+            const menu = document.getElementById('userMenu');
+            if (menu && !menu.contains(e.target)) {
+                menu.classList.remove('open');
+            }
+        });
+        // Stäng med Escape
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                const menu = document.getElementById('userMenu');
+                if (menu) menu.classList.remove('open');
+            }
+        });
+    </script>
 
 </body>
 </html>
